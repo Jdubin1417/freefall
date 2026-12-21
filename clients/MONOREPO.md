@@ -18,6 +18,8 @@ clients/
   brain/gate/              Rust brain, phase 1: the safety gate's deny and key-combination rules
   brain/lines/             Rust brain, phase 2a: the command line grammar, key names and draw lines
   windows/                 Rust: Windows backends and the freefall-windows binary
+  windows-ffi/             Rust: C ABI over the Windows client for the WinUI app (freefall_windows_ffi.dll)
+  winui/                   C#: the WinUI 3 app (Freefall.exe), its libraries and tests (winui/README.md)
   linux/                   Rust: Linux backends and the freefall-linux binary
   scripts/fake_brain.py    the real brain with the scripted fake model, for client tests
   Cargo.toml, Cargo.lock   Rust workspace, every dependency pinned
@@ -38,6 +40,7 @@ The brain and the macOS client will later move to `brain/` and
 | Brain | `make venv` | `make test-brain` |
 | macOS client | `make app` | `make test-macos` |
 | Windows client | `make build-clients` | `make test-windows`; `make check-windows` type-checks the real backends from any OS |
+| Windows app (WinUI 3) | `make winui` (Windows) | `make test-winui` (Windows) |
 | Linux client | `make build-clients`, `make appimage-linux` (Linux) | `make test-linux`, `make check-linux` (type-check for Linux from any OS), `make e2e-linux` (Linux: Xvfb, at-spi2-core, GTK) |
 | All Rust clients | | `make test-clients` (adds end-to-end runs against the real brain with the fake model) |
 | Protocol | | `make test-protocol` (the spec against the brain, the Swift client and the Rust clients) |

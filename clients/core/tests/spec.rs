@@ -68,8 +68,11 @@ fn same_events_media_header_and_modes() {
         .collect();
     assert_eq!(s["x-modes"], json!(modes));
     assert_eq!(s["x-endpoint"]["default_url"], json!(DEFAULT_BRAIN_URL));
-    for cap in CAPABILITIES {
+    for cap in CAPABILITIES.iter().chain(HOST_CAPABILITIES.iter()) {
         assert!(s["x-capabilities"].as_array().unwrap().contains(&json!(cap)));
+    }
+    for kind in HOST_EVENTS {
+        assert!(c2b.contains(kind), "{kind} is a client event");
     }
 }
 
@@ -96,6 +99,8 @@ fn client_payloads_fit_the_spec() {
             target_app: Some("FixtureApp".into()),
             capabilities: CAPABILITIES.iter().map(|c| c.to_string()).collect(),
             drive_consent: None,
+            capture: Some("app".into()),
+            confirmations: Some(true),
             platform: Some("windows".into()),
             owner_nonce: Some("0123456789abcdef".repeat(4)),
             owner_proof: Some("414478ee5e3b3849c5c20943ae231d5df63f434a806eda17eb925f534425b349".into()),

@@ -1,7 +1,8 @@
 # The merge gate. Every pull request and every push to main runs the same
 # checks as `make ci` (CONTRIBUTING.md), one job per part, so each job name is
 # a short, stable required check: lint, schema, python-*, rust-*, linux-e2e,
-# swift, install, gitleaks, audit, workflows, leak-scan, dependency-review.
+# swift, install, gitleaks, audit, workflows, leak-scan, dependency-review,
+# winui, msi.
 # Read-only token, no secrets, no pull_request_target, actions pinned by commit.
 name: CI
 
@@ -278,6 +279,39 @@ jobs:
           fail-on-severity: high
           allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, PSF-2.0, Python-2.0, Unicode-3.0, Unlicense, 0BSD, Zlib, CC0-1.0, IJG
           comment-summary-in-pr: never
+
+  # The WinUI app (clients/winui): the Rust client library it loads, the
+  # solution with warnings as errors and packages restored in locked mode
+  # (CI=true), and its tests, the native interop test against the real
+  # library included. Overlay, voice and the windows need a desktop session
+  # to look at; their logic is tested here.
+  winui:
+    name: winui
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (pinned)
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+      - name: .NET SDK
+        shell: pwsh
+        run: |
+          dotnet --list-sdks
+          if (-not (dotnet --list-sdks | Select-String '^10\.')) { throw "the WinUI app needs the .NET 10 SDK on the runner" }
+      - name: Client library, app build and tests
+        shell: pwsh
+        run: |
+          clients/winui/scripts/build-native.ps1 -Arch x64 -Configuration Debug
+          Set-Location clients/winui
+          dotnet build Freefall.WinUI.slnx -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          dotnet test --solution Freefall.WinUI.slnx -p:Platform=x64 --no-build
+          if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 
   # Build only, never published. The bundled Python (python.org embeddable,
   # signed by the PSF) is pinned with its SHA-256 in build-msi.ps1; the host

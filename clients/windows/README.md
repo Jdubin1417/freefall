@@ -68,10 +68,16 @@ non-elevated process's hooks. Click a normal window first, or close the
 terminal running `freefall-windows`. The client says so before the first frame.
 
 Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
-`clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
-any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
-a real desktop yet.
+`freefall-windows` refuses `--mode drive` (TODO in
+`clients/core/src/runner.rs`). The Windows app (`../winui`) has that consent
+step (Settings > Safety > Allow Drive mode) and opens drive sessions through
+`windows-ffi` with `drive_consent`. The drive fixes above are tested with
+fakes on any OS and, on the Windows runner, by `tests/e2e_windows.rs`.
+
+`open "name"` opens a web or mail link, an existing folder, a Start menu
+app or a built-in Windows app (Notepad, Calculator, Paint, File Explorer),
+never a path to a program (`core/src/open.rs`, `src/win/open.rs`); in
+Private mode only the bound app. Dry-run says what it would open.
 
 The session sends `platform: "windows"` in `session.create`, so the brain plans
 ctrl shortcuts (`cmd` is the Windows key there), the safety gate confirms

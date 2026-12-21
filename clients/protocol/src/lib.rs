@@ -32,12 +32,13 @@ pub mod ev {
     pub const LIVE_STOP: &str = "live.stop";
     pub const AX_RESULT: &str = "ax.result";
     pub const AX_ELEMENTS: &str = "ax.elements";
-    /// macOS app companion events; this skeleton does not send them yet.
+    /// macOS app and Windows app companion events (sent by a GUI host through
+    /// `Client::send_host_event`).
     pub const MEMORY_SET: &str = "memory.set";
     pub const ROUTINES_SET: &str = "routines.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
-    /// TODO(draw): drawing feedback (docs/draw.md); sent only by clients with
-    /// the `draw` capability, which this client does not have yet.
+    /// Drawing feedback (docs/draw.md); sent only by hosts with the `draw`
+    /// capability (the Windows app's overlay).
     pub const DRAW_EVENT: &str = "draw.event";
     // brain -> client
     pub const SESSION_CREATED: &str = "session.created";
@@ -96,8 +97,29 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
     ev::AX_QUERY,
 ];
 
-/// Capabilities this skeleton implements. `live` and `voice.out` come later.
+/// Capabilities every Rust client implements.
 pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
+
+/// Capabilities a GUI host adds when it implements them (the WinUI app:
+/// Live voice, spoken replies, the drawing overlay, saved routines).
+/// `draw.visible` also needs `draw` and full-screen capture.
+pub const HOST_CAPABILITIES: [&str; 5] = ["live", "voice.out", "draw", "draw.visible", "routines"];
+
+/// Client-to-brain events a GUI host may send through the session as they
+/// are (the brain validates each payload against the schema). Everything
+/// else the session itself sends: frames, results, confirmations, state.
+pub const HOST_EVENTS: [&str; 10] = [
+    ev::TASK_ACTIVATE,
+    ev::TASK_DISMISS,
+    ev::TASK_FINISH,
+    ev::LIVE_START,
+    ev::LIVE_STOP,
+    ev::INPUT_AUDIO_END,
+    ev::MEMORY_SET,
+    ev::ROUTINES_SET,
+    ev::ANSWER_INSERT,
+    ev::DRAW_EVENT,
+];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -190,6 +212,12 @@ pub struct SessionCreate {
     pub capabilities: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drive_consent: Option<bool>,
+    /// `screen` (full screen) or `app` (Private mode). Sent by GUI hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<String>,
+    /// Risky-step confirmations on (the default) or off. Sent by GUI hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmations: Option<bool>,
     /// macos, windows or linux; absent: the brain assumes its own OS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,

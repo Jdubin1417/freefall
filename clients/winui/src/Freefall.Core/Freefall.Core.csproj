@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything in the app that is not a window: the native session, the
+       event model, settings, keys, the brain process, consent, history,
+       memory, drawing geometry and the companion's flight. No WinUI, so the
+       tests run it headless. -->
+  <PropertyGroup>
+    <RootNamespace>Freefall.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Freefall.Core.Tests" />
+  </ItemGroup>
+</Project>

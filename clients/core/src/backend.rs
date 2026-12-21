@@ -1,6 +1,7 @@
 //! The OS seams. Each client implements these for its platform; `fakes`
 //! implements them for tests on any OS.
 
+use crate::open::OpenTarget;
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode};
@@ -80,6 +81,23 @@ pub trait Input {
     /// fire. Backends that hold a button override it.
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_all()
+    }
+    /// Whether this backend opens apps, folders and links at all.
+    fn opens(&self) -> bool {
+        false
+    }
+    /// Open what `open "name"` resolved to: an app, a folder or a link.
+    /// `foreground`: drive mode brings it forward; background opens it
+    /// without activating it where the OS allows. Returns `observed.via`.
+    fn open(&mut self, target: &OpenTarget, foreground: bool) -> Result<&'static str, String> {
+        let _ = (target, foreground);
+        Err("bad_command: this client cannot open apps or folders yet".into())
+    }
+    /// What `open "name"` would open on this computer (None: nothing of
+    /// that name). The default resolves nothing.
+    fn resolve_open(&self, name: &str) -> Result<Option<OpenTarget>, String> {
+        let _ = name;
+        Ok(None)
     }
 }
 

@@ -1,8 +1,10 @@
 # Freefall clients for Windows and Linux
 
-Rust workspace: `core` (shared, OS-neutral), `windows`, `linux`. The macOS
-client is the Swift package in `app/` (moving to `clients/macos/`). Layout,
-technology choice and first tasks: `MONOREPO.md`.
+Rust workspace: `core` (shared, OS-neutral), `windows`, `windows-ffi` (the
+C ABI the Windows app loads), `linux`. The Windows app is the WinUI 3
+solution in `winui/` (`winui/README.md`). The macOS client is the Swift
+package in `app/` (moving to `clients/macos/`). Layout, technology choice
+and first tasks: `MONOREPO.md`.
 
 ```
 make test-clients       # every Rust test, plus end-to-end runs against the real brain with the fake model

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The companion overlay and drawings: click-through layered Win32 windows
+       drawn with GDI+, excluded from screen capture. No WinUI dependency. -->
+  <PropertyGroup>
+    <RootNamespace>Freefall.Overlay</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Drawing.Common" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Freefall.Core\Freefall.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Freefall.Overlay.Tests" />
+  </ItemGroup>
+</Project>

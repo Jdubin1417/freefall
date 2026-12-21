@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Freefall.App.Views.CommandWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Window.SystemBackdrop>
+        <DesktopAcrylicBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root" Padding="16,14,16,12" RowSpacing="10" KeyDown="OnKeyDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: the Drop, the name, the status and Settings. -->
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Viewbox Width="22" Height="22" VerticalAlignment="Center">
+                <Path Data="M2,2 L13.3,5.25 A6.5,6.5 0 1 1 5.25,13.3 Z" Fill="{StaticResource FreefallAccentBrush}" />
+            </Viewbox>
+            <TextBlock Grid.Column="1" Text="Freefall" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="Gray" VerticalAlignment="Center" />
+                <TextBlock x:Name="StatusText" Text="Not sending anything" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button Grid.Column="3" x:Name="SettingsButton" Click="OnSettings" Background="Transparent" BorderThickness="0" Padding="6"
+                    ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
+                <FontIcon Glyph="&#xE713;" FontSize="16" />
+            </Button>
+        </Grid>
+
+        <!-- What is shared with whom (the Mac menu bar title). -->
+        <TextBlock Grid.Row="1" x:Name="SharingText" TextWrapping="WrapWholeWords" FontSize="12"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+        <!-- Ask: type, hold the mic, or go Live. -->
+        <Border Grid.Row="2" Style="{StaticResource CardBorder}" Padding="8">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="MicButton" Width="40" Height="40" CornerRadius="20" Padding="0"
+                        AutomationProperties.Name="Hold to talk"
+                        ToolTipService.ToolTip="Hold to talk"
+                        PointerPressed="OnMicDown" PointerReleased="OnMicUp" PointerCaptureLost="OnMicUp" PointerCanceled="OnMicUp">
+                    <FontIcon x:Name="MicIcon" Glyph="&#xE720;" Foreground="{StaticResource FreefallAccentBrush}" />
+                </Button>
+                <TextBox Grid.Column="1" x:Name="AskBox" PlaceholderText="Ask Freefall to do something" BorderThickness="0"
+                         Background="Transparent" VerticalAlignment="Center" KeyDown="OnAskKeyDown"
+                         AutomationProperties.Name="Ask Freefall to do something" />
+                <Border Grid.Column="2" x:Name="ShortcutHint" CornerRadius="4" BorderThickness="1" Padding="6,2" VerticalAlignment="Center"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <TextBlock x:Name="ShortcutText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Border>
+                <ToggleButton Grid.Column="3" x:Name="LiveButton" Click="OnLive" Padding="8,4" VerticalAlignment="Center"
+                              ToolTipService.ToolTip="Live: talk back and forth while it watches the screen" AutomationProperties.Name="Live">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE9D9;" FontSize="14" />
+                        <TextBlock Text="Live" />
+                    </StackPanel>
+                </ToggleButton>
+            </Grid>
+        </Border>
+
+        <!-- Mode. -->
+        <StackPanel Grid.Row="3" Spacing="4">
+            <SelectorBar x:Name="ModeBar" SelectionChanged="OnModeChanged">
+                <SelectorBarItem x:Name="DryRunItem" Text="Dry-run" Tag="dry-run" />
+                <SelectorBarItem x:Name="BackgroundItem" Text="Background" Tag="background" />
+                <SelectorBarItem x:Name="GuideItem" Text="Guide" Tag="guide" />
+                <SelectorBarItem x:Name="DriveItem" Text="Drive" Tag="drive" />
+            </SelectorBar>
+            <TextBlock x:Name="ModeText" TextWrapping="WrapWholeWords" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10">
+                <InfoBar x:Name="ProblemBar" IsClosable="True" Severity="Warning" Closed="OnProblemClosed">
+                    <InfoBar.ActionButton>
+                        <Button Content="Copy a report" Click="OnCopyReport" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <!-- A confirmation: never approved by itself; no answer in time is a no. -->
+                <Border x:Name="ConfirmCard" Style="{StaticResource CardBorder}" Visibility="Collapsed" BorderBrush="{StaticResource FreefallWaitingBrush}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Freefall wants to" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="ConfirmText" TextWrapping="WrapWholeWords" FontWeight="SemiBold" />
+                        <ProgressBar x:Name="ConfirmProgress" Maximum="1" Value="1" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ConfirmLeft" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Button Grid.Column="1" Content="Cancel" Click="OnConfirmCancel" />
+                            <Button Grid.Column="2" Content="Now" Click="OnConfirmNow" Style="{StaticResource AccentButtonStyle}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Now: the running task and its steps. -->
+                <StackPanel x:Name="NowSection" Visibility="Collapsed" Spacing="6">
+                    <TextBlock x:Name="NowHeader" Text="Now" Style="{StaticResource SectionHeader}" Margin="0" />
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TaskTitle" FontWeight="SemiBold" TextWrapping="WrapWholeWords" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" x:Name="TaskElapsed" FontFamily="Consolas" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button Grid.Column="2" x:Name="StopButton" Click="OnStop" AutomationProperties.Name="Stop">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{StaticResource FreefallErrorBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Stop" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <StackPanel x:Name="StepsPanel" Spacing="4" />
+                            <TextBlock x:Name="LiveText" TextWrapping="WrapWholeWords" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Answer. -->
+                <Border x:Name="AnswerCard" Style="{StaticResource CardBorder}" Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Answer" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="AnswerText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button Content="Copy" Click="OnAnswerCopy" />
+                            <Button Content="Insert" Click="OnAnswerInsert" ToolTipService.ToolTip="Type it into the app you were using (checked like any other step)" />
+                            <Button Content="Dismiss" Click="OnAnswerDismiss" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Recent. -->
+                <StackPanel x:Name="RecentSection" Visibility="Collapsed" Spacing="2">
+                    <TextBlock Text="Recent" Style="{StaticResource SectionHeader}" Margin="0" />
+                    <StackPanel x:Name="RecentPanel" Spacing="2" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer. -->
+        <Grid Grid.Row="5" ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Esc twice stops everything." FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <HyperlinkButton Grid.Column="1" Content="History" Click="OnHistory" />
+            <HyperlinkButton Grid.Column="2" Content="Settings" Click="OnSettings" />
+            <HyperlinkButton Grid.Column="3" Content="Quit" Click="OnQuit" />
+        </Grid>
+    </Grid>
+</Window>

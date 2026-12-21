@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Freefall.App.Views.DisclosureWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid Padding="24,20" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Spacing="4">
+            <TextBlock x:Name="Heading" Text="Before Freefall sends anything" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock x:Name="Subheading" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Text="No screen, text or audio leaves this PC until you accept." />
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Who receives it" FontWeight="SemiBold" />
+                        <StackPanel x:Name="RecipientsPanel" Spacing="2" />
+                        <TextBlock x:Name="JobsText" TextWrapping="WrapWholeWords" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="What is sent" FontWeight="SemiBold" />
+                        <TextBlock x:Name="WhatText" TextWrapping="WrapWholeWords" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="How to stop" FontWeight="SemiBold" />
+                        <TextBlock TextWrapping="WrapWholeWords"
+                                   Text="Press Esc twice to stop everything, any time. Moving the mouse or typing takes over in Drive mode." />
+                        <TextBlock TextWrapping="WrapWholeWords" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="Esc twice may not reach Freefall while a window running as administrator has focus: click another window first, or use Stop in Freefall's window." />
+                    </StackPanel>
+                </Border>
+                <TextBlock x:Name="ChangedText" TextWrapping="WrapWholeWords" Visibility="Collapsed" Foreground="{StaticResource FreefallWaitingBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="Not now" Click="OnDecline" />
+            <Button x:Name="AcceptButton" Content="Accept" Click="OnAccept" Style="{StaticResource AccentButtonStyle}" />
+        </StackPanel>
+    </Grid>
+</Window>

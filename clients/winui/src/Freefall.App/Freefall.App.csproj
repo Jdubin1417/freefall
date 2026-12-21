@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Freefall for Windows: the WinUI 3 app. Unpackaged and self-contained
+       (the Windows App SDK runtime ships next to it), so the MSI installs it
+       like the command-line client: no Store, no package identity needed. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Freefall.App</RootNamespace>
+    <AssemblyName>Freefall</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <!-- Single instance and the tray need our own Main. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">true</PublishReadyToRun>
+    <!-- XAML code-behind names follow WinUI conventions. -->
+    <NoWarn>$(NoWarn);CA1001;CA1822;CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Freefall.Core\Freefall.Core.csproj" />
+    <ProjectReference Include="..\Freefall.Overlay\Freefall.Overlay.csproj" />
+    <ProjectReference Include="..\Freefall.Voice\Freefall.Voice.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+    <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The Rust client (clients/windows-ffi) built for this architecture by
+       scripts\build-native.ps1 into clients\winui\native\<rid>\. -->
+  <PropertyGroup>
+    <FfiDll>$(MSBuildThisFileDirectory)..\..\native\$(RuntimeIdentifier)\freefall_windows_ffi.dll</FfiDll>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(FfiDll)')">
+    <Content Include="$(FfiDll)" Link="freefall_windows_ffi.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="WarnWithoutFfi" BeforeTargets="Build" Condition="!Exists('$(FfiDll)')">
+    <Warning Code="FF0001" Text="freefall_windows_ffi.dll for $(RuntimeIdentifier) is missing: run clients\winui\scripts\build-native.ps1 first. The app builds but cannot start a session without it." />
+  </Target>
+</Project>

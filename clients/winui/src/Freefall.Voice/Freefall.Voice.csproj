@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Voice: WASAPI microphone capture at 24 kHz PCM16 mono, agent voice
+       playback, on-device speech fallback and spoken replies. No WinUI. -->
+  <PropertyGroup>
+    <RootNamespace>Freefall.Voice</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio.Core" />
+    <PackageReference Include="NAudio.Wasapi" />
+    <PackageReference Include="System.Speech" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Freefall.Core\Freefall.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Freefall.Voice.Tests" />
+  </ItemGroup>
+</Project>

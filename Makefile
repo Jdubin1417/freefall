@@ -21,6 +21,8 @@ help:
 	@echo "make test        Python tests and Swift tests"
 	@echo "make test-all    brain, macOS, Windows and Linux clients, protocol (clients/MONOREPO.md)"
 	@echo "make check-windows  type-check the real Windows backends from any OS (rustup target add x86_64-pc-windows-msvc)"
+	@echo "make winui       Windows only: the WinUI app and its Rust client library (clients/winui)"
+	@echo "make test-winui  Windows only: the WinUI app's tests, with the real client library"
 	@echo "make check-linux type-check the Linux client for x86_64 Linux from any OS (rustup target)"
 	@echo "make ci          the merge gate: lint, schema, tests with coverage, Rust, Swift, security (what CI runs)"
 	@echo "make fmt         format Python (ruff) and Rust (cargo fmt), and apply safe lint fixes"
@@ -86,7 +88,7 @@ clean:
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux winui test-winui
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -166,6 +168,19 @@ test-macos:
 
 build-clients:
 	cargo build --locked --release --manifest-path $(CLIENTS)
+
+# Windows only: the WinUI app (clients/winui/README.md). The Rust client
+# library for this machine's architecture first (scripts/build-native.ps1),
+# then the solution; test-winui also runs its tests, the native interop test
+# against the real library included.
+WINUI := clients/winui
+winui:
+	powershell -NoProfile -ExecutionPolicy Bypass -File $(WINUI)/scripts/build-native.ps1
+	dotnet build $(WINUI)/Freefall.WinUI.slnx -c Release
+
+test-winui:
+	powershell -NoProfile -ExecutionPolicy Bypass -File $(WINUI)/scripts/build-native.ps1 -Configuration Debug
+	cd $(WINUI) && dotnet test --solution Freefall.WinUI.slnx
 
 # ---------------------------------------------------------------- CI gate (CONTRIBUTING.md: The merge gate)
 # `make ci` runs what CI runs, in this order, and stops at the first problem.

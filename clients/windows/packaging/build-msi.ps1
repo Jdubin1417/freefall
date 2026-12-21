@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Build the Freefall MSI for Windows x64: the client and the bundled brain.
+  Build the Freefall MSI for Windows x64: the app, the command-line client and
+  the bundled brain.
 
 .DESCRIPTION
   1. cargo build --locked --release of freefall-windows.
@@ -15,7 +16,9 @@
      (--require-hashes --no-deps, wheels only, PyPI only, no pip config), then
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
-  4. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
+  4. The app: freefall-windows-ffi (cargo, as step 1) and Freefall.App published
+     self-contained (dotnet publish) into app\.
+  5. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
@@ -48,7 +51,7 @@ $Stage = Join-Path $Out "stage"
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage "bin"), (Join-Path $Stage "brain") | Out-Null
 
-Write-Host "1/4 client (release)"
+Write-Host "1/5 client (release)"
 # No build-machine paths in the binary: panic locations name the checkout
 # and the cargo registry (which holds the user name); map both to neutral names.
 # The C runtime is linked in (crt-static): a clean Windows has no Visual C++
@@ -68,7 +71,7 @@ Copy-Item -LiteralPath (Join-Path $Root "clients\target\release\freefall-windows
 & $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports (Join-Path $Stage "bin\freefall-windows.exe")
 if ($LASTEXITCODE -ne 0) { throw "the client needs a Visual C++ runtime DLL (see above)" }
 
-Write-Host "2/4 python.org embeddable Python $PythonVersion, checked and signed"
+Write-Host "2/5 python.org embeddable Python $PythonVersion, checked and signed"
 $PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
 $Archive = Join-Path $Out "python-embed.zip"
 Invoke-WebRequest -Uri $PythonUrl -OutFile $Archive -UseBasicParsing
@@ -143,7 +146,7 @@ Set-Content -LiteralPath $Pth[0].FullName -Encoding ascii -Value @($StdlibZip, "
 $SitePackages = Join-Path $PyDir "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $SitePackages | Out-Null
 
-Write-Host "3/4 brain and its hash-locked dependencies (wheels only)"
+Write-Host "3/5 brain and its hash-locked dependencies (wheels only)"
 $Want = ($PythonVersion -split '\.')[0..1] -join '.'
 $HostMinor = (& $HostPython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($LASTEXITCODE -ne 0) { throw "cannot run the host Python '$HostPython'" }
@@ -233,11 +236,39 @@ if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
 # What mcp needs of the pruned pywin32 (Job Objects for stdio child processes).
 & $Python -I -B -c "import pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('pywin32 ok')"
 if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
-# The launchers: freefall.cmd (the Start menu entry) starts the brain through
-# freefall-brain.cmd and asks for tasks; bin\freefall-brain.cmd runs that one
-# from PATH, which holds only bin\ (public #1105). cmd.exe runs them, so no
-# new program ships. Written with CRLF line ends: cmd can miss a `goto` label
-# in a file with LF only, whatever the checkout's line ends are.
+Write-Host "4/5 app: Freefall.exe (WinUI 3, self-contained) and its client library"
+# The app loads the Rust client (clients\windows-ffi) as a DLL: built like
+# the client above (C runtime linked in, neutral paths), then the app
+# published self-contained into app\ with the .NET and Windows App SDK
+# runtimes beside it, no PDBs and no checkout path (PathMap).
+$PreviousRustFlags = $env:RUSTFLAGS
+try {
+  $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
+  cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p freefall-windows-ffi
+  if ($LASTEXITCODE -ne 0) { throw "cargo build of the app's client library failed" }
+} finally {
+  $env:RUSTFLAGS = $PreviousRustFlags
+}
+$Ffi = Join-Path $Root "clients\target\release\freefall_windows_ffi.dll"
+& $HostPython -I (Join-Path $Root "scripts\ci\check_msi.py") imports $Ffi
+if ($LASTEXITCODE -ne 0) { throw "the app's client library needs a Visual C++ runtime DLL (see above)" }
+$NativeDir = Join-Path $Root "clients\winui\native\win-x64"
+New-Item -ItemType Directory -Force -Path $NativeDir | Out-Null
+Copy-Item -LiteralPath $Ffi -Destination $NativeDir -Force
+$AppDir = Join-Path $Stage "app"
+dotnet publish (Join-Path $Root "clients\winui\src\Freefall.App\Freefall.App.csproj") -c Release -r win-x64 `
+  -p:Platform=x64 -p:DebugType=none -p:DebugSymbols=false "-p:PathMap=$Root=freefall" -p:Version=$Version -o $AppDir
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the app failed" }
+foreach ($Needed in @("Freefall.exe", "freefall_windows_ffi.dll", "Assets\AppIcon.ico")) {
+  if (-not (Test-Path -LiteralPath (Join-Path $AppDir $Needed))) { throw "the app was published without $Needed" }
+}
+
+# The launchers: freefall.cmd (the Start menu entry "Freefall (terminal)")
+# starts the brain through freefall-brain.cmd and asks for tasks;
+# bin\freefall-brain.cmd runs that one from PATH, which holds only bin\
+# (public #1105). cmd.exe runs them. Written with CRLF line ends: cmd can
+# miss a `goto` label in a file with LF only, whatever the checkout's line
+# ends are.
 function Test-Ascii([string] $Text) { -not @($Text.ToCharArray() | Where-Object { [int] $_ -gt 127 }) }
 foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd")) {
   $Text = [IO.File]::ReadAllText((Join-Path $Here $Launcher))
@@ -255,8 +286,8 @@ $Body = $LicenseText.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}') -r
 
 # Nothing in the package may name the checkout or the stage folder: fail the
 # build if any file does. The cargo home (the build user's profile) is checked
-# in the files we build ourselves: the client, the brain's own package, its
-# dist-info and the launcher. Not in the prebuilt PyPI wheels: their Rust
+# in the files we build ourselves: the client, the app's client library, the
+# brain's own package, its dist-info and the launcher. Not in the prebuilt PyPI wheels: their Rust
 # extensions (cryptography, pydantic-core, rpds-py) are built by their
 # maintainers on GitHub-hosted runners and carry that runner's
 # C:\Users\runneradmin\.cargo paths, the same string as this runner's cargo
@@ -266,8 +297,9 @@ $CargoNeedles = @($CargoHome) | ForEach-Object { $_; $_.Replace('\', '/') } | Se
 $Own = @(Get-ChildItem -LiteralPath (Join-Path $Stage "bin") -Recurse -File) +
   @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "freefall" -or $_.Name -like "freefall-*.dist-info" } |
     Get-ChildItem -Recurse -File) +
-  @(Get-Item -LiteralPath (Join-Path $Stage "freefall-brain.cmd"))
-if ($Own.Count -lt 3) { throw "the files to check for the cargo home were not found" }
+  @(Get-Item -LiteralPath (Join-Path $Stage "freefall-brain.cmd")) +
+  @(Get-Item -LiteralPath (Join-Path $Stage "app\freefall_windows_ffi.dll"))
+if ($Own.Count -lt 4) { throw "the files to check for the cargo home were not found" }
 $Hits = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Select-String -SimpleMatch -Pattern $Needles -List) +
   @($Own | Select-String -SimpleMatch -Pattern $CargoNeedles -List)
 if ($Hits) {
@@ -283,7 +315,7 @@ $Unsigned = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Where-Object $P
 Write-Host "not signed ($($Unsigned.Count)):"
 $Unsigned | ForEach-Object { Write-Host "  $($_.FullName.Substring($Stage.Length + 1))" }
 
-Write-Host "4/4 MSI (WiX $WixVersion)"
+Write-Host "5/5 MSI (WiX $WixVersion)"
 # Keep each pin in its own directory so changing -WixVersion or building
 # another release cannot silently reuse the previous wix.exe.
 $Tools = Join-Path $Out ("tools\wix-" + [Uri]::EscapeDataString($WixVersion))

@@ -20,7 +20,7 @@ spec = importlib.util.spec_from_file_location("check_msi", ROOT / "scripts" / "c
 check_msi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_msi)
 
-BIN, BRAIN, PY = "dBin", "dBrain", "dPy"
+BIN, BRAIN, PY, APP = "dBin", "dBrain", "dPy", "dApp"
 
 
 def rows(*cols: str):
@@ -42,11 +42,12 @@ def good() -> dict:
             d(BIN, "INSTALLFOLDER", "bin"),
             d(BRAIN, "INSTALLFOLDER", "brain"),
             d(PY, BRAIN, "pyth~1|python"),
+            d(APP, "INSTALLFOLDER", "app"),
         ],
         "Component": [
             c(k, v) for k, v in (("cLaunch", "INSTALLFOLDER"), ("cBrain", "INSTALLFOLDER"), ("cLic", "INSTALLFOLDER"))
         ]
-        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY)],
+        + [c("cBinBrain", BIN), c("cExe", BIN), c("cPy", PY), c("cApp", APP), c("cFfi", APP)],
         "File": [
             f("fLaunch", "cLaunch", "abcd.cmd|freefall.cmd"),
             f("fBrain", "cBrain", "efgh.cmd|freefall-brain.cmd"),
@@ -54,14 +55,22 @@ def good() -> dict:
             f("fBinBrain", "cBinBrain", "ijkl.cmd|freefall-brain.cmd"),
             f("fExe", "cExe", "mnop.exe|freefall-windows.exe"),
             f("fPy", "cPy", "python.exe"),
+            f("fApp", "cApp", "Freefall.exe"),
+            f("fFfi", "cFfi", "qrst.dll|freefall_windows_ffi.dll"),
         ],
         "Shortcut": [
             {
-                "Shortcut": "FreefallStart",
+                "Shortcut": "FreefallApp",
                 "Directory_": "ProgramMenuFolder",
                 "Name": "Freefall",
+                "Target": "[INSTALLFOLDER]app\\Freefall.exe",
+            },
+            {
+                "Shortcut": "FreefallStart",
+                "Directory_": "ProgramMenuFolder",
+                "Name": "uvwx|Freefall (terminal)",
                 "Target": "[INSTALLFOLDER]freefall.cmd",
-            }
+            },
         ],
         "Environment": [{"Environment": "FreefallPath", "Name": "=-*PATH", "Value": "[~];[INSTALLFOLDER]bin"}],
         "Dialog": [{"Dialog": n} for n in ("WelcomeEulaDlg", "ProgressDlg", "ExitDialog", "FatalError")],
@@ -81,7 +90,7 @@ def good() -> dict:
 def v020() -> dict:
     """What the published v0.2.0 MSI holds: no launchers, Shortcut, Dialog or CustomAction table."""
     t = good()
-    t["File"] = [r for r in t["File"] if r["File"] not in ("fLaunch", "fBinBrain")]
+    t["File"] = [r for r in t["File"] if r["File"] not in ("fLaunch", "fBinBrain", "fApp", "fFfi")]
     for name in ("Shortcut", "Dialog", "CustomAction"):
         del t[name]
     t["InstallUISequence"] = [{"Action": "CostFinalize"}, {"Action": "ExecuteAction"}]
@@ -118,6 +127,10 @@ def test_the_v020_package_fails_on_every_missing_piece():
         (lambda t: t["Component"][0].update(Directory_=BIN), "no freefall.cmd"),
         (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]freefall-brain.cmd"), "no Start menu entry"),
         (lambda t: t["Shortcut"][0].update(Directory_="DesktopFolder"), "no Start menu entry"),
+        (lambda t: t["Shortcut"].pop(1), "no Start menu entry Freefall (terminal) running freefall.cmd"),
+        (lambda t: t["Shortcut"][0].update(Target="[INSTALLFOLDER]freefall.cmd"), "no Start menu entry Freefall running app"),
+        (lambda t: t["File"].pop(6), "no app\\Freefall.exe"),
+        (lambda t: t["File"].pop(7), "no app\\freefall_windows_ffi.dll"),
         (lambda t: t["Environment"][0].update(Value="[INSTALLFOLDER]"), "PATH"),
         (lambda t: t["InstallUISequence"].pop(), "ExitDialog"),
         (lambda t: t["CustomAction"].clear(), "WIXUI_EXITDIALOGOPTIONALTEXT"),
@@ -133,7 +146,8 @@ def test_each_missing_piece_fails(change, needle):
 
 def test_a_shortcut_to_the_file_key_and_a_dot_folder_pass():
     t = good()
-    t["Shortcut"][0]["Target"] = "[#fLaunch]"
+    t["Shortcut"][1]["Target"] = "[#fLaunch]"
+    t["Shortcut"][0]["Target"] = "[#fApp]"
     # "." adds no folder; "target:source" keeps the target.
     t["Directory"].append({"Directory": "dSame", "Directory_Parent": "INSTALLFOLDER", "DefaultDir": ".:src"})
     t["Component"][0]["Directory_"] = "dSame"
@@ -323,5 +337,5 @@ def test_the_build_links_the_c_runtime_in_and_checks_the_client():
     assert "-C target-feature=+crt-static" in flags
     copied = script.index('-Destination (Join-Path $Stage "bin")')
     check = script.index('check_msi.py") imports (Join-Path $Stage "bin\\freefall-windows.exe")')
-    assert copied < check < script.index("4/4 MSI")
+    assert copied < check < script.index("5/5 MSI")
     assert 'throw "the client needs a Visual C++ runtime DLL' in script[check:]

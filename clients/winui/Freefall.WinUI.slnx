@@ -1,0 +1,29 @@
+﻿<Solution>
+  <Configurations>
+    <Platform Name="ARM64" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/Freefall.App/Freefall.App.csproj" />
+    <Project Path="src/Freefall.Core/Freefall.Core.csproj">
+      <Platform Project="AnyCPU" />
+    </Project>
+    <Project Path="src/Freefall.Overlay/Freefall.Overlay.csproj">
+      <Platform Project="AnyCPU" />
+    </Project>
+    <Project Path="src/Freefall.Voice/Freefall.Voice.csproj">
+      <Platform Project="AnyCPU" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Freefall.Core.Tests/Freefall.Core.Tests.csproj">
+      <Platform Project="AnyCPU" />
+    </Project>
+    <Project Path="tests/Freefall.Overlay.Tests/Freefall.Overlay.Tests.csproj">
+      <Platform Project="AnyCPU" />
+    </Project>
+    <Project Path="tests/Freefall.Voice.Tests/Freefall.Voice.Tests.csproj">
+      <Platform Project="AnyCPU" />
+    </Project>
+  </Folder>
+</Solution>

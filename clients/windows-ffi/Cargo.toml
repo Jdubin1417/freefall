@@ -1,0 +1,22 @@
+[package]
+name = "freefall-windows-ffi"
+description = "C ABI over the Freefall Windows client for the WinUI app: a long-lived session, its events, and the Windows helpers the app needs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "freefall_windows_ffi"
+# cdylib: freefall_windows_ffi.dll for the WinUI app; rlib: the tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+freefall-client-core.workspace = true
+freefall-windows = { path = "../windows" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tungstenite.workspace = true

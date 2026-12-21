@@ -36,6 +36,19 @@ pub struct ClientConfig {
     /// the owner proof and fails unless the brain proves the same token, so
     /// nothing is captured for a program that only holds the port.
     pub owner_token: Option<String>,
+    /// Capabilities a GUI host implements on top of the session's own
+    /// (`HOST_CAPABILITIES`; anything else is dropped).
+    pub host_capabilities: Vec<String>,
+    /// `confirmations` in session.create (GUI hosts: the user's setting).
+    pub confirmations: Option<bool>,
+    /// Send `capture` (`screen` or `app`) in session.create.
+    pub describe_capture: bool,
+    /// Draw and point lines go to the host's overlay ([`HostEvent`]) and the
+    /// queue waits for its `host_done`, as it waits out a `wait`.
+    pub host_marks: bool,
+    /// [`ConfirmPolicy::Ask`]: the longest a confirmation waits for the
+    /// host, in seconds (the shorter of this and the brain's countdown).
+    pub confirm_wait_s: f64,
 }
 
 impl ClientConfig {
@@ -48,9 +61,73 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
+            host_capabilities: Vec::new(),
+            confirmations: None,
+            describe_capture: false,
+            host_marks: false,
+            confirm_wait_s: MAX_CONFIRM_WAIT_S,
         }
     }
 }
+
+/// The longest any confirmation waits for an answer (the Mac app's cap).
+pub const MAX_CONFIRM_WAIT_S: f64 = 10.0;
+/// How long the host may take to show a draw or point line.
+pub const HOST_MARK_WAIT: Duration = Duration::from_secs(5);
+/// The draw and point verbs a host overlay shows (wire names and aliases).
+const MARK_VERBS: [&str; 25] = [
+    "point",
+    "clear",
+    "box",
+    "highlight",
+    "circle",
+    "ellipse",
+    "line",
+    "arrow",
+    "stroke",
+    "step",
+    "label",
+    "card",
+    "text",
+    "pen",
+    "marker",
+    "erase",
+    "answer",
+    "rect",
+    "rectangle",
+    "oval",
+    "polyline",
+    "highlighter",
+    "badge",
+    "eraser",
+    "callout",
+];
+
+/// A draw or point line, which a host overlay shows instead of the session
+/// acknowledging it as no input.
+pub fn is_mark_line(line: &str) -> bool {
+    let verb = line.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+    MARK_VERBS.contains(&verb.as_str())
+}
+
+/// What the session tells a GUI host (the WinUI app through the FFI).
+#[derive(Debug, Clone, PartialEq)]
+pub enum HostEvent {
+    /// A brain event exactly as the brain sent it. Only once the brain is
+    /// verified (or no proof was asked), and before the session acts on it.
+    Brain(String),
+    /// Agent voice (media kind 3): PCM16 24 kHz mono, header removed.
+    Voice(Vec<u8>),
+    /// What the client did, as JSON with a `type`: `client.frame` (a frame
+    /// went out, with its mapping), `client.acting` / `client.executed` (a
+    /// command and where on screen it acts), `client.mark` (a draw or point
+    /// line for the overlay to show and acknowledge), `client.confirm`
+    /// (a confirmation was answered), `client.nack` (Esc twice or takeover).
+    Note(Value),
+}
+
+/// Receives [`HostEvent`]s on the session's thread.
+pub type HostSink = Box<dyn FnMut(HostEvent)>;
 
 /// `start` with an owner token, when the brain did not prove it holds it.
 pub const NOT_OURS: &str = "brain not verified: the program at the brain's address did not prove it is the brain \
@@ -151,6 +228,14 @@ pub struct Client<T: Transport> {
     pub results: Vec<CommandResult>,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
     refusals: Vec<InputRefusal>,
+    /// The GUI host, when there is one.
+    host: Option<HostSink>,
+    /// Confirmations the host has been asked, with when no answer means no.
+    confirms: Vec<(String, Instant)>,
+    /// The front command went to the host's overlay; its answer is due by then.
+    host_mark: Option<(String, Instant)>,
+    /// Sequence of the audio chunks sent (media kind 2).
+    audio_seq: u32,
 }
 
 impl<T: Transport> Client<T> {
@@ -180,6 +265,10 @@ impl<T: Transport> Client<T> {
             labels: Vec::new(),
             results: Vec::new(),
             refusals: Vec::new(),
+            host: None,
+            confirms: Vec::new(),
+            host_mark: None,
+            audio_seq: 0,
         }
     }
 
@@ -215,6 +304,18 @@ impl<T: Transport> Client<T> {
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
         }
+        let draws = self.cfg.host_capabilities.iter().any(|c| c == "draw");
+        for cap in &self.cfg.host_capabilities {
+            let fits = match cap.as_str() {
+                // The model sees its marks only in full-screen frames that
+                // include the drawing layer; Private frames never do.
+                "draw.visible" => draws && target_app.is_none(),
+                other => HOST_CAPABILITIES.contains(&other),
+            };
+            if fits && !capabilities.contains(cap) {
+                capabilities.push(cap.clone());
+            }
+        }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
         if self.cfg.platform.as_deref() == Some("windows")
@@ -236,6 +337,14 @@ impl<T: Transport> Client<T> {
             target_app,
             capabilities,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
+            capture: self.cfg.describe_capture.then(|| {
+                match self.cfg.scope {
+                    CaptureScope::Private { .. } => "app",
+                    CaptureScope::FullScreen { .. } => "screen",
+                }
+                .to_string()
+            }),
+            confirmations: self.cfg.confirmations,
             platform: self.cfg.platform.clone(),
             owner_nonce: None,
             owner_proof: None,
@@ -279,6 +388,7 @@ impl<T: Transport> Client<T> {
             if !c.owner_proof.as_deref().is_some_and(|p| owner::matches(p, &expected)) {
                 return Err(NOT_OURS.into());
             }
+            self.emit(HostEvent::Brain(text));
             self.handle(&BrainEvent::SessionCreated(c.clone()))?;
             return Ok(c);
         }
@@ -335,6 +445,14 @@ impl<T: Transport> Client<T> {
             captured: Some(captured),
         };
         self.send(ev::FRAME_META, &meta)?;
+        self.emit(HostEvent::Note(json!({
+            "type": "client.frame",
+            "seq": seq,
+            "display": display,
+            "region": plan.region,
+            "frame": size,
+            "private": private,
+        })));
         self.frames.push_back((
             seq,
             Mapping {
@@ -393,16 +511,33 @@ impl<T: Transport> Client<T> {
     /// Receive and handle at most one message, and carry on after a `wait`
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
+        self.expire_confirms()?;
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
-        let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
+        let mut timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
+        if let Some((_, due)) = self.host_mark {
+            timeout = timeout.min(left(due));
+        }
+        if let Some(due) = self.confirms.iter().map(|(_, due)| *due).min() {
+            timeout = timeout.min(left(due));
+        }
         let text = match self.t.recv(timeout)? {
             // Only when nothing has arrived: a stop already sent comes first.
             None => return self.run_queue().map(|_| None),
-            Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
+            Some(Incoming::Binary(bytes)) => {
+                // Agent voice goes to the host to play; nothing else comes as media.
+                if let Ok((media::MediaKind::VoiceOut, _, _, pcm)) = media::decode(&bytes) {
+                    let pcm = pcm.to_vec();
+                    self.emit(HostEvent::Voice(pcm));
+                }
+                return Ok(None);
+            }
             Some(Incoming::Closed) => return Err(closed(self.t.close_reason())),
             Some(Incoming::Text(t)) => t,
         };
         let event = BrainEvent::parse(&text)?;
+        // The host sees the event before the session acts on it, so the
+        // commands of a batch show before their results.
+        self.emit(HostEvent::Brain(text));
         self.handle(&event)?;
         Ok(Some(event))
     }
@@ -416,6 +551,7 @@ impl<T: Transport> Client<T> {
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();
                     self.wake = None;
+                    self.host_mark = None;
                     self.release_input();
                 }
                 self.labels.push(l.label.clone());
@@ -427,6 +563,20 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
+                if self.cfg.confirm == ConfirmPolicy::Ask && self.host.is_some() && !self.stopped {
+                    // The host shows it; no answer by the deadline is a no.
+                    let asked = if r.countdown_s.is_finite() && r.countdown_s > 0.0 {
+                        r.countdown_s
+                    } else {
+                        MAX_CONFIRM_WAIT_S
+                    };
+                    let cap = self.cfg.confirm_wait_s.clamp(1.0, MAX_CONFIRM_WAIT_S);
+                    let wait = Duration::from_secs_f64(asked.min(cap));
+                    self.log.push(format!("confirm asked: {}", r.summary));
+                    self.confirms.retain(|(id, _)| *id != r.confirm_id);
+                    self.confirms.push((r.confirm_id.clone(), Instant::now() + wait));
+                    return Ok(());
+                }
                 let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
                 self.send(
@@ -474,6 +624,25 @@ impl<T: Transport> Client<T> {
             if self.poll_user()? != Decision::Ignore {
                 break;
             }
+            // A draw or point line the host overlay is showing: the rest
+            // waits for its answer, or fails it once that is overdue.
+            if let Some((id, due)) = &self.host_mark
+                && *id == c.cmd_id
+            {
+                if Instant::now() < *due {
+                    break;
+                }
+                self.host_mark = None;
+                let result = CommandResult {
+                    cmd_id: c.cmd_id.clone(),
+                    ok: false,
+                    at: self.now(),
+                    error: Some("overlay_timeout: the drawing did not show in time".into()),
+                    observed: None,
+                };
+                self.finish(&c, result);
+                continue;
+            }
             if let Ok(Line::Wait { ms }) = lines::parse(&c.line)
                 && !self.stopped
             {
@@ -483,11 +652,160 @@ impl<T: Transport> Client<T> {
                 }
                 self.wake = None;
             }
+            if self.cfg.host_marks && self.host.is_some() && !self.stopped && is_mark_line(&c.line) {
+                match self.mark_for_host(&c) {
+                    Ok(note) => {
+                        self.host_mark = Some((c.cmd_id.clone(), Instant::now() + HOST_MARK_WAIT));
+                        self.emit(HostEvent::Note(note));
+                        break;
+                    }
+                    Err(error) => {
+                        let result = CommandResult {
+                            cmd_id: c.cmd_id.clone(),
+                            ok: false,
+                            at: self.now(),
+                            error: Some(error),
+                            observed: None,
+                        };
+                        self.finish(&c, result);
+                        continue;
+                    }
+                }
+            }
+            self.emit_acting(&c);
             let result = self.execute(&c);
-            self.finished.push(result);
-            self.queue.pop_front();
+            self.finish(&c, result);
         }
         self.send_results()
+    }
+
+    /// The front command is done: tell the host, queue its result.
+    fn finish(&mut self, c: &WireCommand, result: CommandResult) {
+        self.emit(HostEvent::Note(json!({
+            "type": "client.executed",
+            "cmd_id": result.cmd_id,
+            "line": c.line,
+            "ok": result.ok,
+            "error": result.error,
+            "observed": result.observed,
+        })));
+        self.finished.push(result);
+        if self.queue.front().is_some_and(|f| f.cmd_id == c.cmd_id) {
+            self.queue.pop_front();
+        }
+    }
+
+    /// Where a command acts, in global screen pixels, for the companion to
+    /// fly there first (the real pointer never moves for it). Coordinate
+    /// lines map through their frame; element lines use the element's centre.
+    fn emit_acting(&mut self, c: &WireCommand) {
+        if self.host.is_none() {
+            return;
+        }
+        let Ok(line) = lines::parse(&c.line) else {
+            return;
+        };
+        let point = if let Some((x, y)) = line.point() {
+            c.frame_seq
+                .or(c.seq)
+                .and_then(|seq| self.frames.iter().find(|(s, _)| *s == seq).map(|(_, m)| *m))
+                .and_then(|m| m.to_global(x, y).ok())
+        } else if line.is_element() {
+            self.element_global(c)
+        } else {
+            None
+        };
+        self.emit(HostEvent::Note(json!({
+            "type": "client.acting",
+            "cmd_id": c.cmd_id,
+            "line": c.line,
+            "point": point.map(|(x, y)| [x, y]),
+        })));
+    }
+
+    /// The centre of an element line's element in global pixels, from the
+    /// table it names and the latest frame.
+    fn element_global(&self, c: &WireCommand) -> Option<(f64, f64)> {
+        let r = c.element.as_ref()?;
+        let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table)?;
+        let el = table.iter().find(|e| e.n == Some(r.n))?;
+        let (_, m) = self.frames.back()?;
+        m.to_global(el.x + el.w / 2, el.y + el.h / 2).ok()
+    }
+
+    /// A draw or point line for the host overlay: the line with the frame
+    /// it was written for (its mapping to global pixels) and, for `#N`, the
+    /// element's frame-pixel rectangle. Err when it cannot be placed.
+    fn mark_for_host(&self, c: &WireCommand) -> Result<Value, String> {
+        let verb = c
+            .line
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        // clear and erase @id need no frame; everything else is in frame pixels.
+        let seq = c.frame_seq.or(c.seq).or_else(|| self.frames.back().map(|(s, _)| *s));
+        let mapping = seq.and_then(|seq| self.frames.iter().find(|(s, _)| *s == seq).map(|(_, m)| *m));
+        let element = match &c.element {
+            Some(r) => {
+                let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
+                let el = table.iter().find(|e| e.n == Some(r.n)).ok_or("stale_target")?;
+                Some(json!({"n": r.n, "role": el.role, "x": el.x, "y": el.y, "w": el.w, "h": el.h}))
+            }
+            None => None,
+        };
+        let frameless = verb == "clear" || verb == "erase" || verb == "eraser" || verb == "answer";
+        if mapping.is_none() && !frameless {
+            return Err("no_frame_mapping".into());
+        }
+        Ok(json!({
+            "type": "client.mark",
+            "cmd_id": c.cmd_id,
+            "line": c.line,
+            "verb": verb,
+            "frame_seq": seq,
+            "region": mapping.map(|m| m.region),
+            "frame": mapping.map(|m| m.frame),
+            "element": element,
+            "mode": self.cfg.mode,
+        }))
+    }
+
+    /// The host showed (or refused) the draw or point line it was handed:
+    /// acknowledge it and run the rest of the batch. `observed.via` is
+    /// `overlay` when shown; a refusal is an ordinary error (draw_paused,
+    /// draw_secure_field, draw_limit). Unknown or stale ids are ignored.
+    pub fn host_done(
+        &mut self,
+        cmd_id: &str,
+        ok: bool,
+        error: Option<String>,
+        observed: Option<Value>,
+    ) -> Result<(), String> {
+        if !self.host_mark.as_ref().is_some_and(|(id, _)| id == cmd_id) {
+            return Ok(());
+        }
+        self.host_mark = None;
+        let Some(c) = self.queue.front().cloned().filter(|c| c.cmd_id == cmd_id) else {
+            return Ok(());
+        };
+        let result = CommandResult {
+            cmd_id: c.cmd_id.clone(),
+            ok,
+            at: self.now(),
+            error: if ok {
+                None
+            } else {
+                Some(error.unwrap_or_else(|| "draw_refused".into()))
+            },
+            observed: if ok {
+                Some(observed.unwrap_or_else(|| json!({ "via": "overlay" })))
+            } else {
+                None
+            },
+        };
+        self.finish(&c, result);
+        self.run_queue()
     }
 
     fn send_results(&mut self) -> Result<(), String> {
@@ -630,19 +948,41 @@ impl<T: Transport> Client<T> {
     }
 
     /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// that app (`Notepad` is `notepad.exe`), never a folder or a link. Dry-run
+    /// resolves and reports what it would open; a backend that cannot open
+    /// says so instead of acknowledging it.
+    fn open(&mut self, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
+        let private = match &self.cfg.scope {
+            CaptureScope::Private { name: target, .. } => Some(app(target)),
+            CaptureScope::FullScreen { .. } => None,
+        };
+        if let Some(target) = &private
+            && app(name) != *target
+        {
+            return Err("off_target_app".into());
+        }
+        let resolved = match crate::open::link_url(name).map_err(str::to_string)? {
+            Some(url) => Some(crate::open::OpenTarget::Link(url)),
+            None => self.b.input.resolve_open(name)?,
+        };
+        if let (Some(target), Some(r)) = (&private, &resolved)
+            && crate::open::app_stem(r).as_deref() != Some(target.as_str())
         {
             return Err("off_target_app".into());
         }
         if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+            return Ok(match resolved {
+                Some(r) => json!({ "via": "dry-run", "planned": ["open"], "open": r.kind() }),
+                None => json!({ "via": "dry-run", "planned": ["open"] }),
+            });
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        if !self.b.input.opens() {
+            return Err("bad_command: this client cannot open apps or folders yet".into());
+        }
+        let target = resolved.ok_or(crate::open::NOT_FOUND)?;
+        let via = self.b.input.open(&target, self.cfg.mode == Mode::Drive)?;
+        Ok(json!({ "via": via, "open": target.kind() }))
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
@@ -735,8 +1075,30 @@ impl<T: Transport> Client<T> {
                 NackScope::Escape
             }
         };
+        self.halt(scope)?;
+        Ok(d)
+    }
+
+    /// The Stop button: everything stops as with Esc twice, for good.
+    pub fn user_stop(&mut self) -> Result<(), String> {
+        if self.stopped {
+            return Ok(());
+        }
+        self.stopped = true;
+        self.halt(NackScope::Escape)
+    }
+
+    /// Let go of held input, drop the rest of the batch and tell the brain.
+    fn halt(&mut self, scope: NackScope) -> Result<(), String> {
         let released = self.release_input();
         self.wake = None;
+        self.host_mark = None;
+        if self.stopped {
+            // Esc twice: whatever the host is still asking is a no.
+            for (id, _) in std::mem::take(&mut self.confirms) {
+                self.answer_confirm(&id, false, "Esc pressed twice")?;
+            }
+        }
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
         let at = self.now();
         self.finished.extend(cmd_ids.iter().map(|id| CommandResult {
@@ -752,8 +1114,137 @@ impl<T: Transport> Client<T> {
             released,
         };
         self.send(ev::INPUT_NACK, &nack)?;
-        self.send_results()?;
-        Ok(d)
+        self.emit(HostEvent::Note(json!({
+            "type": "client.nack",
+            "scope": nack.scope,
+            "cmd_ids": nack.cmd_ids,
+            "released": nack.released,
+        })));
+        self.send_results()
+    }
+
+    /// Connect a GUI host: it receives every brain event, agent voice and
+    /// what the client does ([`HostEvent`]).
+    pub fn set_host(&mut self, sink: HostSink) {
+        self.host = Some(sink);
+    }
+
+    fn emit(&mut self, event: HostEvent) {
+        if let Some(host) = self.host.as_mut() {
+            host(event);
+        }
+    }
+
+    /// Confirmations the host was asked and has not answered yet.
+    pub fn open_confirms(&self) -> Vec<String> {
+        self.confirms.iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The user's answer to a confirmation the host showed. Only an open
+    /// request is answered, once; after Esc twice the answer is always no.
+    pub fn confirm_reply(&mut self, confirm_id: &str, approved: bool) -> Result<(), String> {
+        let Some(at) = self.confirms.iter().position(|(id, _)| id == confirm_id) else {
+            return Err(format!("no open confirmation {confirm_id}"));
+        };
+        let (id, due) = self.confirms.remove(at);
+        // Late: the deadline already said no (expire_confirms runs first).
+        let approved = approved && !self.stopped && Instant::now() < due;
+        self.answer_confirm(&id, approved, "the user")
+    }
+
+    fn answer_confirm(&mut self, confirm_id: &str, approved: bool, by: &str) -> Result<(), String> {
+        self.log.push(format!("confirm {approved:?} by {by}"));
+        self.send(
+            ev::CONFIRM_REPLY,
+            &ConfirmReply {
+                confirm_id: confirm_id.to_string(),
+                approved,
+            },
+        )?;
+        self.emit(HostEvent::Note(json!({
+            "type": "client.confirm",
+            "confirm_id": confirm_id,
+            "approved": approved,
+            "by": by,
+        })));
+        Ok(())
+    }
+
+    /// Unanswered confirmations past their deadline are a no.
+    fn expire_confirms(&mut self) -> Result<(), String> {
+        let now = Instant::now();
+        let (late, open): (Vec<_>, Vec<_>) = std::mem::take(&mut self.confirms)
+            .into_iter()
+            .partition(|(_, due)| *due <= now);
+        self.confirms = open;
+        for (id, _) in late {
+            self.answer_confirm(&id, false, "timeout")?;
+        }
+        Ok(())
+    }
+
+    /// A request typed or spoken by the user (`input.text.append`).
+    /// `spoken`: on-device speech of a recording; `replay`: a History
+    /// replay; `routine_only`: run a saved routine by name or nothing.
+    pub fn send_input(&mut self, text: &str, spoken: bool, replay: bool, routine_only: bool) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return Err("empty request".into());
+        }
+        let mut data = json!({ "text": text });
+        for (key, on) in [("spoken", spoken), ("replay", replay), ("routine_only", routine_only)] {
+            if on {
+                data[key] = json!(true);
+            }
+        }
+        self.send(ev::INPUT_TEXT_APPEND, &data)
+    }
+
+    /// A client event the host owns (`HOST_EVENTS`: task actions, Live,
+    /// the end of a push-to-talk recording, memory, routines, inserting an
+    /// answer, drawing feedback), sent as given. The brain checks the payload
+    /// against the schema; frames, results, confirmations and state are the
+    /// session's own and refused here.
+    pub fn send_host_event(&mut self, kind: &str, data: &Value) -> Result<(), String> {
+        if !HOST_EVENTS.contains(&kind) {
+            return Err(format!("{kind} is not a host event"));
+        }
+        if !data.is_object() {
+            return Err(format!("{kind} needs an object"));
+        }
+        self.send(kind, data)
+    }
+
+    /// Microphone audio for push to talk or Live: PCM16 24 kHz mono, little
+    /// endian, as media kind 2.
+    pub fn send_audio(&mut self, pcm: &[u8]) -> Result<(), String> {
+        if pcm.is_empty() || pcm.len() % 2 != 0 {
+            return Err("audio must be whole PCM16 samples".into());
+        }
+        self.audio_seq = self.audio_seq.wrapping_add(1);
+        let frame = media::encode(media::MediaKind::AudioIn, self.now(), self.audio_seq, pcm);
+        self.t.send_binary(frame)
+    }
+
+    /// The session log (capture refusals, brain errors, confirmations) as
+    /// `client.log` notes for the host, emptied as it goes.
+    pub fn flush_log(&mut self) {
+        if self.host.is_none() || self.log.is_empty() {
+            return;
+        }
+        for line in std::mem::take(&mut self.log) {
+            self.emit(HostEvent::Note(json!({ "type": "client.log", "line": line })));
+        }
+    }
+
+    /// Commands still queued or running (a batch in flight).
+    pub fn busy(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    /// [`Client::send_state`] with the keys and buttons the agent holds now.
+    pub fn publish_state(&mut self, pointer: Point, frontmost: Option<TargetBinding>) -> Result<(), String> {
+        let held = self.b.input.held();
+        self.send_state(held, pointer, frontmost)
     }
 
     /// `client.state` with the pointer and held keys. `frontmost` is the

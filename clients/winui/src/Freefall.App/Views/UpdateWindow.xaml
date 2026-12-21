@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Freefall.App.Views.UpdateWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid Padding="24,20" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Viewbox Width="30" Height="30" VerticalAlignment="Center">
+                <Path Data="M2,2 L13.3,5.25 A6.5,6.5 0 1 1 5.25,13.3 Z" Fill="{StaticResource FreefallAccentBrush}" />
+            </Viewbox>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="Heading" Text="Freefall updates" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock x:Name="VersionText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ProgressRing x:Name="Busy" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+                    <TextBlock x:Name="MessageText" TextWrapping="WrapWholeWords" MaxWidth="400" VerticalAlignment="Center" />
+                </StackPanel>
+                <ProgressBar x:Name="DownloadProgress" Maximum="1" IsIndeterminate="True" Visibility="Collapsed" />
+                <InfoBar x:Name="BlockedBar" Severity="Warning" IsClosable="False" Visibility="Collapsed" />
+                <HyperlinkButton x:Name="NotesLink" Content="Read the release notes" Click="OnNotes" Visibility="Collapsed" Padding="0" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="SkipButton" Content="Skip this version" Click="OnSkip" Visibility="Collapsed" />
+            <Button Grid.Column="2" x:Name="SecondaryButton" Content="Close" Click="OnSecondary" />
+            <Button Grid.Column="3" x:Name="PrimaryButton" Content="Check now" Click="OnPrimary" Style="{StaticResource AccentButtonStyle}" />
+        </Grid>
+    </Grid>
+</Window>

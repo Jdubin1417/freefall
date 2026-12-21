@@ -3,11 +3,12 @@
 The v0.2.0 MSI had no setup screens and no Start menu entry: it copied files
 to Program Files and added bin\\ to PATH, so to a new user it looked like
 nothing happened. The installer now shows the license, its progress and a
-last page that names the install folder; a Start menu entry starts the brain
-and asks for tasks through a cmd launcher (no new program); and Apps and
-features lists Freefall. The CI and release msi jobs install the built MSI,
-check all of that and remove it (check-msi.ps1). These tests read the files;
-the MSI is built and installed on Windows in CI.
+last page that names the install folder; the Start menu entry "Freefall"
+opens the app, and "Freefall (terminal)" starts the brain and asks for tasks
+through a cmd launcher; and Apps and features lists Freefall. The CI and
+release msi jobs install the built MSI, check all of that and remove it
+(check-msi.ps1). These tests read the files; the MSI is built and installed
+on Windows in CI.
 """
 
 import os
@@ -44,14 +45,15 @@ def test_the_package_keeps_its_identity():
     assert pkg.find(f"{W}MajorUpgrade") is not None
 
 
-def test_a_start_menu_entry_runs_the_launcher():
+def test_the_start_menu_opens_the_app_and_keeps_the_terminal_launcher():
     pkg = wxs().find(f"{W}Package")
     menu = [d for d in pkg.findall(f"{W}StandardDirectory") if d.get("Id") == "ProgramMenuFolder"]
     assert len(menu) == 1
     (comp,) = menu[0].findall(f"{W}Component")
-    (link,) = comp.findall(f"{W}Shortcut")
-    assert link.get("Name") == "Freefall" and link.get("Target") == "[INSTALLFOLDER]freefall.cmd"
-    assert link.get("WorkingDirectory") == "INSTALLFOLDER"
+    links = {link.get("Name"): link for link in comp.findall(f"{W}Shortcut")}
+    assert links["Freefall"].get("Target") == "[INSTALLFOLDER]app\\Freefall.exe"
+    assert links["Freefall (terminal)"].get("Target") == "[INSTALLFOLDER]freefall.cmd"
+    assert all(link.get("WorkingDirectory") == "INSTALLFOLDER" for link in links.values())
     key = comp.find(f"{W}RegistryValue")
     assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"  # ICE43
     feature = pkg.find(f"{W}Feature")
@@ -154,10 +156,15 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
     assert "{\\rtf1\\ansi" in SCRIPT and ".Replace('{', '\\{').Replace('}', '\\}')" in SCRIPT
 
 
-def test_no_new_program_ships_for_the_start_menu():
-    # The only program the build copies in is the client; cmd.exe runs the launchers.
+def test_the_app_is_published_not_copied_and_the_launchers_stay_cmd():
+    # The only program the build copies in is the command-line client; the
+    # app is published self-contained into app\ beside its client library,
+    # and cmd.exe runs the launchers.
     copied = re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"([^\"]+\.exe)\"\)", SCRIPT)
     assert copied == ["clients\\target\\release\\freefall-windows.exe"]
+    assert 'dotnet publish (Join-Path $Root "clients\\winui\\src\\Freefall.App\\Freefall.App.csproj") -c Release -r win-x64' in SCRIPT
+    assert '$AppDir = Join-Path $Stage "app"' in SCRIPT and "-p:DebugType=none" in SCRIPT and '"-p:PathMap=$Root=freefall"' in SCRIPT
+    assert 'throw "the app\'s client library needs a Visual C++ runtime DLL' in SCRIPT
     assert 'foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\\freefall-brain.cmd"))' in SCRIPT
     assert '($Text -replace "`r?`n", "`r`n")' in SCRIPT, "launchers are written with CRLF"
 

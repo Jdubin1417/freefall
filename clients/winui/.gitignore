@@ -1,0 +1,6 @@
+bin/
+obj/
+# Built by scripts\build-native.ps1 (and the MSI build) from clients/windows-ffi.
+native/
+*.user
+.vs/
