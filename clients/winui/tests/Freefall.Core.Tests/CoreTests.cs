@@ -4,6 +4,7 @@ using Freefall.Core.Diagnostics;
 using Freefall.Core.Interop;
 using Freefall.Core.Overlay;
 using Freefall.Core.Protocol;
+using Freefall.Core.Providers;
 using Freefall.Core.Secrets;
 using Freefall.Core.Settings;
 using Freefall.Core.Shortcuts;
@@ -161,6 +162,17 @@ public sealed class BrainLaunchTests
         var plan = BrainLaunch.Plan(s, new MemorySecretStore(), "py", "127.0.0.1", 1, "t", new Dictionary<string, string>());
         Assert.Equal("off", plan.Args[plan.Args.ToList().IndexOf("--stt") + 1]);
         Assert.Equal("fake:demo", plan.Args[plan.Args.ToList().IndexOf("--app-provider") + 1]);
+    }
+
+    [Fact]
+    public void Plain_http_to_another_computer_is_the_settings_choice_not_the_environments()
+    {
+        var shell = new Dictionary<string, string> { [KeyChecker.AllowCleartextEnv] = "1" };
+        var off = BrainLaunch.Plan(new AppSettings(), new MemorySecretStore(), "py", "127.0.0.1", 1, "t", shell);
+        Assert.False(off.Env.ContainsKey(KeyChecker.AllowCleartextEnv));
+        var on = BrainLaunch.Plan(new AppSettings { AllowCleartextHttp = true }, new MemorySecretStore(), "py", "127.0.0.1", 1, "t",
+            new Dictionary<string, string>());
+        Assert.Equal("1", on.Env[KeyChecker.AllowCleartextEnv]);
     }
 
     [Fact]

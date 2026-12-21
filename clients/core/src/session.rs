@@ -236,6 +236,8 @@ pub struct Client<T: Transport> {
     host_mark: Option<(String, Instant)>,
     /// Sequence of the audio chunks sent (media kind 2).
     audio_seq: u32,
+    /// The last grab since the capture streams were last released (None: none open).
+    last_grab: Option<Instant>,
 }
 
 impl<T: Transport> Client<T> {
@@ -269,6 +271,7 @@ impl<T: Transport> Client<T> {
             confirms: Vec::new(),
             host_mark: None,
             audio_seq: 0,
+            last_grab: None,
         }
     }
 
@@ -421,6 +424,8 @@ impl<T: Transport> Client<T> {
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
+        // A grab opens the capture streams, even one that fails.
+        self.last_grab = Some(Instant::now());
         let frame = self.b.capture.grab(display, &plan)?;
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
             self.log
@@ -467,6 +472,20 @@ impl<T: Transport> Client<T> {
             self.send_table(target, seq, plan.region, size)?;
         }
         Ok(true)
+    }
+
+    /// Close the capture streams while there is nothing to capture (on
+    /// Windows, this also takes down the yellow capture border). The next
+    /// [`Client::capture_once`] opens them again.
+    pub fn release_capture(&mut self) {
+        self.b.capture.release();
+        self.last_grab = None;
+    }
+
+    /// When the capture streams were last used, if they may be open
+    /// (any grab since the last [`Client::release_capture`]).
+    pub fn last_grab(&self) -> Option<Instant> {
+        self.last_grab
     }
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {

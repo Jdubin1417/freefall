@@ -14,6 +14,9 @@ public sealed class AppSettings
     /// <summary>dry-run, background, guide or drive. Dry-run until the user picks.</summary>
     public string Mode { get; set; } = "dry-run";
     public bool ShowBuddy { get; set; } = true;
+    /// <summary>Keep the companion on screen when Freefall is idle. Off: it shows only while
+    /// Freefall works, listens or asks, and leaves a moment after.</summary>
+    public bool CompanionWhenIdle { get; set; }
     public bool FollowCursor { get; set; } = true;
     /// <summary>slow, normal or fast: how fast the companion flies.</summary>
     public string CursorSpeed { get; set; } = "normal";
@@ -37,6 +40,9 @@ public sealed class AppSettings
     public string Model { get; set; } = "";
     /// <summary>Self-hosted and custom endpoints: vendor -> base URL.</summary>
     public Dictionary<string, string> BaseUrls { get; set; } = [];
+    /// <summary>Let the brain use plain http:// to another computer (a server on the LAN or
+    /// Tailscale). Off: http only to this PC (FREEFALL_ALLOW_CLEARTEXT_BASE_URL).</summary>
+    public bool AllowCleartextHttp { get; set; }
 
     // Brain
     public string BrainUrl { get; set; } = "ws://127.0.0.1:8765/v1/session";

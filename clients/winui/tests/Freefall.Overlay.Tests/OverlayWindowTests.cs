@@ -63,7 +63,10 @@ public sealed class OverlayWindowTests
             overlay.Start();
             Pump(250);
             var buddy = Assert.Single(overlay.WindowHandles);
-            Assert.True(Native.IsWindowVisible(buddy));
+            // Idle: off screen unless the user keeps the companion there.
+            Assert.False(Native.IsWindowVisible(buddy));
+            settings.Update(x => x.CompanionWhenIdle = true);
+            Assert.True(PumpUntil(() => Native.IsWindowVisible(buddy)));
             var ex = (uint)Native.GetWindowLongPtrW(buddy, Native.GWL_EXSTYLE);
             const uint want = Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST;
             Assert.Equal(want, ex & want);

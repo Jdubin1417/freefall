@@ -89,6 +89,12 @@ public static class BrainLaunch
         env[OwnerTokenEnv] = ownerToken;
         env["FREEFALL_APP_KEYS"] = string.Join(",", given);
         env["FREEFALL_EXIT_WITH_APP"] = "1";
+        // Settings > Models decides, not whatever the app's environment carries.
+        env.Remove(KeyChecker.AllowCleartextEnv);
+        if (s.AllowCleartextHttp)
+        {
+            env[KeyChecker.AllowCleartextEnv] = "1";
+        }
         env["PYTHONUNBUFFERED"] = "1";
         env["PYTHONIOENCODING"] = "utf-8";
         return new LaunchPlan(python, args, env, given, AppPaths.UserData);

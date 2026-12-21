@@ -65,6 +65,18 @@
                                 <ComboBox Grid.Column="1" x:Name="ProviderBox" MinWidth="220" VerticalAlignment="Center"
                                           SelectionChanged="OnProvider" AutomationProperties.Name="Model provider" />
                             </Grid>
+                            <!-- A server the user runs: its address, then one of the models it lists. -->
+                            <StackPanel x:Name="ServerPanel" Spacing="6" Visibility="Collapsed">
+                                <TextBlock Text="Server address" Style="{StaticResource CardTitle}" />
+                                <TextBox x:Name="ServerUrlBox" FontFamily="Consolas" LostFocus="OnServerUrlLostFocus" KeyDown="OnServerUrlKeyDown"
+                                         AutomationProperties.Name="Server address" />
+                                <TextBlock x:Name="ServerUrlProblem" Style="{StaticResource Hint}" Foreground="{StaticResource FreefallErrorBrush}"
+                                           Visibility="Collapsed" />
+                                <CheckBox x:Name="CleartextBox" Checked="OnCleartext" Unchecked="OnCleartext"
+                                          Content="Allow http:// to other computers (your network or Tailscale; sent unencrypted)" />
+                                <TextBlock Text="Model" Style="{StaticResource CardTitle}" Margin="0,4,0,0" />
+                                <StackPanel x:Name="ServerModelsHost" />
+                            </StackPanel>
                             <StackPanel x:Name="KeyPanel" Spacing="6">
                                 <Grid x:Name="KeyEdit" ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>

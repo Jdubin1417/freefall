@@ -206,6 +206,11 @@ public sealed class SessionControllerTests : IDisposable
         Assert.True(first.Disposed);
         Assert.Equal("stopped", _history.Entries.Single().State);
         Assert.Equal(Notice.StoppedByUser, notice);
+        // The new session opens asynchronously (as after a lost connection).
+        for (var i = 0; i < 50 && _native.Opened.Count < 2; i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
         Assert.Equal(2, _native.Opened.Count);
         Assert.NotSame(first, S);
     }

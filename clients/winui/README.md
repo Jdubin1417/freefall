@@ -82,12 +82,20 @@ keeps the console launcher.
   with the command-line client; a new recipient asks again. Live asks for its
   own company first.
 - **Frames only while it works.** One frame right before each request, then
-  one a second while a task runs or Live is on (`core/src/host.rs`).
+  one a second while a task runs or Live is on (`core/src/host.rs`). Three
+  seconds after the work ends the capture sessions close, and with them the
+  yellow border Windows draws around what is captured.
 - **The app's own brain proves itself.** The app starts the brain with a
   fresh owner token, passes only the keys that brain needs (from Credential
   Manager, child process only), strips model keys inherited from the
   environment, and the Rust session refuses a brain that cannot prove the
   token. `FREEFALL_EXIT_WITH_APP` makes the brain quit when the app does.
+- **Self-hosted servers.** Settings > Models (and onboarding) lists the models
+  an Ollama, LM Studio or OpenAI-compatible server serves (`GET {base}/models`)
+  so the pick is one it really has. Plain `http://` goes only to this PC
+  unless Settings > Models > Allow http:// to other computers is on (a LAN or
+  Tailscale server); the app then sets `FREEFALL_ALLOW_CLEARTEXT_BASE_URL=1`
+  for its brain, and never passes that variable on from its own environment.
 - **Confirmations are a no unless the user says yes in time.** The pill and
   the command box show the brain's summary and a countdown (the shorter of
   the brain's and Settings'); Now is ignored in its first half second and

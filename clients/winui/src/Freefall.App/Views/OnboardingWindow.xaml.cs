@@ -25,6 +25,7 @@ public sealed partial class OnboardingWindow : Window
 
     readonly AppHost _host;
     readonly KeyChecker _checker = new();
+    readonly ServerModelPicker _serverModels;
     readonly CancellationTokenSource _life = new();
     ModelPicks _picks = ModelPicks.Empty;
     string _step;
@@ -45,6 +46,8 @@ public sealed partial class OnboardingWindow : Window
         }
         Ui.Fill(ProviderBox, ProviderCatalog.All.Select(x => (x.Vendor, x.Name)));
         Ui.Fill(SttBox, ProviderCatalog.SttChoices);
+        _serverModels = new ServerModelPicker(host);
+        ServerModelsHost.Children.Add(_serverModels.Root);
         DemoBar.Message = ModelPicks.DemoNotice;
         foreach (var _ in OnboardingFlow.Steps)
         {
@@ -61,6 +64,7 @@ public sealed partial class OnboardingWindow : Window
             _life.Cancel();
             _life.Dispose();
             _checker.Dispose();
+            _serverModels.Dispose();
         };
         _ = LoadPicksAsync();
     }
@@ -200,15 +204,15 @@ public sealed partial class OnboardingWindow : Window
                 var saved = _host.Secrets.Has(env);
                 KeyEdit.Visibility = Show(!saved || _replacing);
                 KeySavedRow.Visibility = Show(saved && !_replacing);
-                KeyBox.PlaceholderText = $"Paste your {p.Name} key";
+                KeyBox.PlaceholderText = p.SelfHosted ? "Optional: your server's key, if it asks for one" : $"Paste your {p.Name} key";
                 AutomationProperties.SetName(KeyBox, $"{p.Name} API key");
             }
+            RefreshServer(s, p);
             LocalText.Text = p.Vendor switch
             {
                 "ollama" => "Install Ollama, then run: ollama pull qwen3-vl:4b-instruct",
                 "lmstudio" => "Start LM Studio's local server with a vision model loaded, such as qwen3-vl-4b.",
                 "chatgpt" => "Uses your own Codex CLI: install it, then run codex login. No API key.",
-                "openai-compatible" => "Set your server's address in Settings > Models when setup is done.",
                 _ => "",
             };
             LocalText.Visibility = Show(LocalText.Text.Length > 0);
@@ -232,11 +236,76 @@ public sealed partial class OnboardingWindow : Window
     static string Recipients(Provider p) => p switch
     {
         { Scripted: true } => "Nobody: the Demo model runs on this PC and sends nothing.",
-        { Vendor: "openai-compatible" } => "The server you set in Settings > Models.",
+        { Vendor: "openai-compatible" } => "Your server, at the address you set.",
         { SelfHosted: true } => $"Nobody else: {p.Name} runs on this PC.",
         { Vendor: "chatgpt" } => "OpenAI, through your own Codex CLI.",
         _ => $"{p.Name}, the company of the model you picked.",
     };
+
+    /// <summary>The server panel for a provider the user runs: its address, the http choice, its models.</summary>
+    void RefreshServer(AppSettings s, Provider p)
+    {
+        var lists = ServerModels.Lists(p);
+        ServerPanel.Visibility = Show(lists);
+        if (!lists)
+        {
+            return;
+        }
+        var url = s.BaseUrls.TryGetValue(p.Vendor, out var set) ? set : "";
+        if (ServerUrlBox.FocusState == FocusState.Unfocused && ServerUrlBox.Text != url)
+        {
+            ServerUrlBox.Text = url;
+        }
+        ServerUrlBox.PlaceholderText = ServerModels.BaseFor(new AppSettings(), p) ?? "http://127.0.0.1:8080/v1";
+        CleartextBox.IsChecked = s.AllowCleartextHttp;
+        var problem = url.Length == 0
+            ? p.Vendor == "openai-compatible" ? "Required: the address of your server, such as http://127.0.0.1:8080/v1." : null
+            : KeyChecker.BrainAllows(url, s.AllowCleartextHttp) ? null : ServerModels.RefusedAddress(url);
+        ServerUrlProblem.Text = problem ?? "";
+        ServerUrlProblem.Visibility = Show(problem is not null);
+        _serverModels.Update(s);
+    }
+
+    void CommitServerUrl()
+    {
+        var p = ProviderCatalog.ByVendor(_host.Settings.Current.Provider);
+        var url = ServerUrlBox.Text.Trim();
+        var current = _host.Settings.Current.BaseUrls.TryGetValue(p.Vendor, out var set) ? set : "";
+        if (url != current)
+        {
+            Save(s =>
+            {
+                if (url.Length == 0)
+                {
+                    s.BaseUrls.Remove(p.Vendor);
+                }
+                else
+                {
+                    s.BaseUrls[p.Vendor] = url;
+                }
+            });
+        }
+    }
+
+    void OnServerUrlLostFocus(object sender, RoutedEventArgs e) => CommitServerUrl();
+
+    void OnServerUrlKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            CommitServerUrl();
+        }
+    }
+
+    void OnCleartext(object sender, RoutedEventArgs e)
+    {
+        var on = CleartextBox.IsChecked == true;
+        if (!_loading && on != _host.Settings.Current.AllowCleartextHttp)
+        {
+            Save(s => s.AllowCleartextHttp = on);
+        }
+    }
 
     bool Save(Action<AppSettings> change)
     {
@@ -385,6 +454,7 @@ public sealed partial class OnboardingWindow : Window
             _host.KeysChanged();
         }
         Refresh();
+        _serverModels.Reload();
         KeyMessage(message, error: false);
     }
 

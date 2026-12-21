@@ -65,6 +65,15 @@ public sealed partial class SettingsWindow : Window
         host.Settings.Changed += OnSettingsChanged;
         host.Session.StateChanged += RefreshBrain;
         Activated += OnActivated;
+        Root.KeyDown += (_, e) =>
+        {
+            // The shortcut recorder takes Esc first (PreviewKeyDown) while it listens.
+            if (e.Key == Windows.System.VirtualKey.Escape && !e.Handled && _recording is null)
+            {
+                e.Handled = true;
+                Close();
+            }
+        };
         Closed += (_, _) =>
         {
             _closed = true;
@@ -74,8 +83,12 @@ public sealed partial class SettingsWindow : Window
             _life.Cancel();
             _life.Dispose();
             _checker.Dispose();
+            _serverModels?.Dispose();
         };
     }
+
+    /// <summary>Every change is saved as it is made: Done just closes the window.</summary>
+    void OnDone(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>Shows the window on <paramref name="page"/> (general, voice, models, safety,
     /// shortcuts, privacy, about); null keeps the page it is on.</summary>
@@ -369,7 +382,10 @@ public sealed partial class SettingsWindow : Window
         p.Children.Add(Card("Input mode", modeText, mode, backgroundBar));
         p.Children.Add(Card("Show the companion", "The Drop shows where Freefall looks and acts.",
             Toggle(s => s.ShowBuddy, (s, v) => s.ShowBuddy = v)));
-        p.Children.Add(Card("Follow the pointer", "When Freefall is idle, the companion stays near your pointer.",
+        p.Children.Add(Card("Keep it on screen when idle",
+            "Off: the companion appears only while Freefall works, listens or asks you, and leaves a few seconds after.",
+            Toggle(s => s.CompanionWhenIdle, (s, v) => s.CompanionWhenIdle = v)));
+        p.Children.Add(Card("Follow the pointer", "While it is on screen and not working, the companion stays near your pointer.",
             Toggle(s => s.FollowCursor, (s, v) => s.FollowCursor = v)));
         p.Children.Add(Card("Companion speed", "How fast the companion flies to where Freefall works.",
             Choice([("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")], s => s.CursorSpeed, (s, v) => s.CursorSpeed = v, 140)));

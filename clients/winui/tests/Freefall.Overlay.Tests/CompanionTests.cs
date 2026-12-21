@@ -142,6 +142,31 @@ public sealed class BuddyModelTests
     }
 
     [Fact]
+    public void It_rests_only_when_nothing_is_happening_or_pending()
+    {
+        var b = new BuddyModel(Pointer, 1, 0);
+        Assert.True(b.Resting(0));
+        b.SetLabel("Thinking", null, false, 1);
+        Assert.False(b.Resting(1));
+        b.ShowError("Model call failed", 2);
+        b.Advance(Pointer, 5.9, 1);
+        Assert.False(b.Resting(5.9)); // the error stays readable for a moment
+        b.Advance(Pointer, 6.1, 1);
+        Assert.True(b.Resting(6.1));
+        b.RequestConfirm("c1", "Send it", 5, 0, 7);
+        Assert.False(b.Resting(7));
+        b.CloseConfirm("c1", approved: false, 8);
+        b.Say("Here it is", 8);
+        Assert.False(b.Resting(8));
+        b.ClearBubble();
+        b.Point(new PointD(900, 100), 9, 1);
+        Assert.False(b.Resting(9));
+
+        b.Settle(new PointD(10, 20), 1);
+        Assert.Equal(BuddyModel.Rest(new PointD(10, 20), 1), b.Pose.Tip);
+    }
+
+    [Fact]
     public void Notices_keep_their_full_reason_for_a_click()
     {
         var b = new BuddyModel(Pointer);

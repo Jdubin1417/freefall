@@ -133,9 +133,17 @@ public sealed class KeyCheckerTests
             Assert.True(result.Saves);
             Assert.Empty(net.Requests);
         }
-        using (var allowed = new KeyChecker(net, name => name == KeyChecker.AllowCleartextEnv ? "1" : null))
+        using (var allowed = new KeyChecker(net, _ => null))
         {
+            s.AllowCleartextHttp = true;
             Assert.Equal(KeyVerdict.Verified, (await allowed.CheckAsync("openai", Key, s, TestContext.Current.CancellationToken)).Verdict);
+            Assert.Single(net.Requests);
+        }
+        // Settings decide, not the app's own environment (the brain it starts gets Settings' answer).
+        using (var envOnly = new KeyChecker(net, name => name == KeyChecker.AllowCleartextEnv ? "1" : null))
+        {
+            s.AllowCleartextHttp = false;
+            Assert.Equal(KeyVerdict.NotVerified, (await envOnly.CheckAsync("openai", Key, s, TestContext.Current.CancellationToken)).Verdict);
             Assert.Single(net.Requests);
         }
     }

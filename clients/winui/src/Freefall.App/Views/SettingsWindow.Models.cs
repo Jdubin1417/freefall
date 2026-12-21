@@ -13,6 +13,7 @@ namespace Freefall.App.Views;
 public sealed partial class SettingsWindow
 {
     readonly KeyChecker _checker = new();
+    ServerModelPicker? _serverModels;
     readonly StackPanel _keysPanel = new() { Spacing = 4 };
     readonly StackPanel _picksPanel = new() { Spacing = 2 };
     /// <summary>The last check's words per key, shown on its card after it is rebuilt.</summary>
@@ -54,6 +55,7 @@ public sealed partial class SettingsWindow
         var modelBox = new AutoSuggestBox { Width = 260, FontFamily = Mono };
         AutomationProperties.SetName(modelBox, "Model");
         var modelHint = Ui.Hint("");
+        var serverModels = _serverModels = new ServerModelPicker(_host);
         Border? modelCard = null;
         _loaders.Add(s =>
         {
@@ -63,7 +65,9 @@ public sealed partial class SettingsWindow
                 modelBox.Text = s.Model;
             }
             modelBox.PlaceholderText = chosen.DefaultModel;
-            modelHint.Text = $"Empty: {chosen.DefaultModel}, the usual model for {chosen.Name}.";
+            modelHint.Text = ServerModels.Lists(chosen)
+                ? $"Pick one your server lists below, or type its name. Empty: {chosen.DefaultModel}."
+                : $"Empty: {chosen.DefaultModel}, the usual model for {chosen.Name}.";
             modelCard!.Visibility = chosen.Scripted ? Visibility.Collapsed : Visibility.Visible;
             RefreshPicks(s);
         });
@@ -77,7 +81,7 @@ public sealed partial class SettingsWindow
         modelBox.GotFocus += (_, _) => modelBox.ItemsSource = Suggestions("");
         modelBox.QuerySubmitted += (_, a) => CommitModel(a.ChosenSuggestion as string ?? modelBox.Text);
         modelBox.LostFocus += (_, _) => CommitModel(modelBox.Text);
-        modelCard = Card("Model", modelHint, modelBox, _picksPanel);
+        modelCard = Card("Model", modelHint, modelBox, serverModels.Root, _picksPanel);
         p.Children.Add(modelCard);
 
         var baseUrl = Text(BaseUrl, SetBaseUrl, "", 270);
@@ -103,6 +107,19 @@ public sealed partial class SettingsWindow
         });
         baseCard = Card("Base URL", baseHint, baseUrl, baseProblem);
         p.Children.Add(baseCard);
+
+        var cleartextCard = Card("Allow http:// to other computers",
+            "For a server on your network or over Tailscale. Keys, screenshots and requests then travel unencrypted, so use it only " +
+            "on a network you trust. Off: plain http:// only to this PC.",
+            Toggle(s => s.AllowCleartextHttp, (s, v) => s.AllowCleartextHttp = v));
+        _loaders.Add(s =>
+        {
+            var chosen = ProviderCatalog.ByVendor(s.Provider);
+            cleartextCard.Visibility = chosen.Scripted || chosen.Vendor == "chatgpt" ? Visibility.Collapsed : Visibility.Visible;
+            // After the base URL and the http choice are known: a new address lists its models.
+            serverModels.Update(s);
+        });
+        p.Children.Add(cleartextCard);
 
         p.Children.Add(Section("API keys"));
         p.Children.Add(_keysPanel);
@@ -140,8 +157,7 @@ public sealed partial class SettingsWindow
         {
             return chosen.Vendor == "openai-compatible" ? "Set the address of your server: the brain cannot reach it without one." : null;
         }
-        var cleartext = Environment.GetEnvironmentVariable(KeyChecker.AllowCleartextEnv) == "1";
-        return KeyChecker.BrainAllows(url, cleartext) ? null : "The brain refuses this address: use https, or http only to this PC.";
+        return KeyChecker.BrainAllows(url, s.AllowCleartextHttp) ? null : ServerModels.RefusedAddress(url);
     }
 
     void CommitModel(string text)
@@ -353,7 +369,11 @@ public sealed partial class SettingsWindow
         anyway.Click += (_, _) => SaveUnchecked(env, box.Password, status);
 
         var hint = $"{env} · {uses}.";
-        if (provider is { SelfHosted: false, KeyHint.Length: > 0 })
+        if (provider is { SelfHosted: true })
+        {
+            hint += " Optional: only if your server asks for one.";
+        }
+        else if (provider is { KeyHint.Length: > 0 })
         {
             hint += provider.KeyHint.Contains(':', StringComparison.Ordinal) ? " " + provider.KeyHint : " Get one at " + provider.KeyHint;
         }
@@ -425,6 +445,7 @@ public sealed partial class SettingsWindow
         _keyNotes[env] = message;
         KeysChanged();
         RefreshKeys(_host.Settings.Current, force: true);
+        _serverModels?.Reload();
     }
 
     void RemoveKey(string env)
@@ -441,6 +462,7 @@ public sealed partial class SettingsWindow
         _keyNotes[env] = "Removed from Windows Credential Manager.";
         KeysChanged();
         RefreshKeys(_host.Settings.Current, force: true);
+        _serverModels?.Reload();
     }
 
     /// <summary>The brain gets keys only when it starts; before onboarding ends nothing runs yet.</summary>

@@ -10,7 +10,10 @@
 //!
 //! Frames: none until the first request (so nothing is shared before the
 //! host's consent step, which runs on `session.created`), one right before
-//! each request, then one a second while a task runs or Live is on.
+//! each request, then one a second while a task runs or Live is on. Once the
+//! work ends and nothing has been captured for [`RELEASE_AFTER`], the capture
+//! streams close (on Windows, the yellow border around the screen goes away);
+//! the next frame opens them again.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -68,6 +71,11 @@ pub type StateProbe = Box<dyn FnMut() -> Option<(Point, Option<TargetBinding>)>>
 
 pub const FRAME_EVERY: Duration = Duration::from_secs(1);
 pub const STATE_EVERY: Duration = Duration::from_millis(1000);
+/// How long the session waits, with no task, no Live and nothing queued,
+/// after its last work or frame before it releases the capture streams.
+/// Short, so the OS's capture indicator goes away soon after a task ends or
+/// fails; long enough that a follow-up request right away reuses the streams.
+pub const RELEASE_AFTER: Duration = Duration::from_secs(3);
 /// How long one turn of the loop waits for the brain.
 const TICK: Duration = Duration::from_millis(25);
 /// Brain errors that refuse a request before any task exists.
@@ -75,10 +83,22 @@ const REFUSED_REQUEST: [&str; 2] = ["missing_key", "dry_run_only"];
 
 /// Serve the host until it closes the session, the user presses Esc twice,
 /// or the connection fails (the error).
-pub fn run<T: Transport>(c: &mut Client<T>, rx: &Receiver<HostCommand>, mut state: StateProbe) -> Result<Exit, String> {
+pub fn run<T: Transport>(c: &mut Client<T>, rx: &Receiver<HostCommand>, state: StateProbe) -> Result<Exit, String> {
+    run_with(c, rx, state, RELEASE_AFTER)
+}
+
+/// [`run`] with the idle time before the capture streams are released.
+fn run_with<T: Transport>(
+    c: &mut Client<T>,
+    rx: &Receiver<HostCommand>,
+    mut state: StateProbe,
+    release_after: Duration,
+) -> Result<Exit, String> {
     let mut work = Work::default();
     let mut last_frame: Option<Instant> = None;
     let mut last_state: Option<Instant> = None;
+    // The last loop turn with work (a task, Live or queued commands).
+    let mut last_work: Option<Instant> = None;
     loop {
         loop {
             let cmd = match rx.try_recv() {
@@ -110,6 +130,7 @@ pub fn run<T: Transport>(c: &mut Client<T>, rx: &Receiver<HostCommand>, mut stat
         }
         if work.active() || c.busy() {
             let now = Instant::now();
+            last_work = Some(now);
             if last_frame.is_none_or(|t| now.duration_since(t) >= FRAME_EVERY) {
                 c.capture_once()?;
                 last_frame = Some(Instant::now());
@@ -119,6 +140,13 @@ pub fn run<T: Transport>(c: &mut Client<T>, rx: &Receiver<HostCommand>, mut stat
                     c.publish_state(pointer, frontmost)?;
                 }
                 last_state = Some(now);
+            }
+        } else if let Some(grabbed) = c.last_grab() {
+            // Idle: once neither work nor any capture (however it came) happened
+            // for a while, stop capturing, so the OS stops showing that it is.
+            let quiet = last_work.map_or(grabbed, |w| w.max(grabbed));
+            if quiet.elapsed() >= release_after {
+                c.release_capture();
             }
         }
     }
@@ -235,16 +263,29 @@ mod tests {
     }
 
     fn started(cfg: ClientConfig) -> (Client<MemTransport>, Brain, Rc<RefCell<Vec<HostEvent>>>) {
+        let (c, brain, seen, _) = started_with_fakes(cfg);
+        (c, brain, seen)
+    }
+
+    fn started_with_fakes(
+        cfg: ClientConfig,
+    ) -> (
+        Client<MemTransport>,
+        Brain,
+        Rc<RefCell<Vec<HostEvent>>>,
+        fakes::FakeHandles,
+    ) {
         let (t, brain) = mem_pair();
         let mut brain = Brain(brain);
-        let mut c = Client::new(cfg, t, fakes::backends(None).0);
+        let (backends, handles) = fakes::backends(None);
+        let mut c = Client::new(cfg, t, backends);
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
         c.set_host(Box::new(move |e| sink.borrow_mut().push(e)));
         brain.say("session.created", json!({"session": "s_1", "brain": "test"}));
         c.start(Duration::from_secs(5)).unwrap();
         brain.expect("session.create");
-        (c, brain, seen)
+        (c, brain, seen, handles)
     }
 
     fn host_cfg() -> ClientConfig {
@@ -316,6 +357,70 @@ mod tests {
             .collect();
         assert_eq!(notes[0]["type"], json!("client.frame"));
         assert_eq!(notes[0]["seq"], json!(1));
+    }
+
+    #[test]
+    fn capture_is_released_once_the_task_ends_and_never_while_it_runs() {
+        let (mut c, brain, _, h) = started_with_fakes(host_cfg());
+        let release_after = Duration::from_millis(100);
+        let (tx, rx) = channel();
+        tx.send(HostCommand::Text {
+            text: "hello".into(),
+            spoken: false,
+            replay: false,
+            routine_only: false,
+        })
+        .unwrap();
+        let side = std::thread::spawn(move || {
+            let mut brain = brain;
+            brain.expect("input.text.append");
+            // The task runs well past `release_after`, its frames a second apart.
+            std::thread::sleep(Duration::from_millis(1300));
+            brain.say(
+                "task.updated",
+                json!({"task_id": 1, "title": "hello", "state": "done", "notes": [], "origin": "user"}),
+            );
+            std::thread::sleep(release_after * 5);
+            tx.send(HostCommand::Close).unwrap();
+            brain
+        });
+        // The state probe runs only while there is work: what it sees then.
+        let during = Rc::new(RefCell::new(Vec::new()));
+        let (seen, releases) = (during.clone(), h.capture_releases.clone());
+        let state: StateProbe = Box::new(move || {
+            seen.borrow_mut().push(*releases.borrow());
+            None
+        });
+        assert_eq!(run_with(&mut c, &rx, state, release_after), Ok(Exit::Closed));
+        let _brain = side.join().unwrap();
+        assert!(*h.grabs.borrow() >= 2, "frames while the task ran");
+        assert!(during.borrow().len() >= 2, "the task ran past release_after");
+        assert!(
+            during.borrow().iter().all(|&n| n == 0),
+            "nothing released while the task ran"
+        );
+        assert_eq!(*h.capture_releases.borrow(), 1);
+    }
+
+    #[test]
+    fn an_idle_capture_is_released_too_and_nothing_before_any_capture() {
+        let (mut c, _brain, _, h) = started_with_fakes(host_cfg());
+        let release_after = Duration::from_millis(50);
+        let (tx, rx) = channel();
+        let side = std::thread::spawn(move || {
+            std::thread::sleep(release_after * 4);
+            tx.send(HostCommand::Capture).unwrap();
+            std::thread::sleep(release_after * 4);
+            tx.send(HostCommand::Close).unwrap();
+        });
+        assert_eq!(
+            run_with(&mut c, &rx, Box::new(|| None), release_after),
+            Ok(Exit::Closed)
+        );
+        side.join().unwrap();
+        assert_eq!(*h.grabs.borrow(), 1);
+        assert_eq!(*h.capture_releases.borrow(), 1);
+        assert!(c.last_grab().is_none());
     }
 
     #[test]

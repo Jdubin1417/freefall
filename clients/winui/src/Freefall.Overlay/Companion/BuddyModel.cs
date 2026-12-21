@@ -175,6 +175,20 @@ internal sealed class BuddyModel
 
     public bool Flying => _flight is not null;
 
+    /// <summary>Nothing to show: idle, with no question, words, flight, trace or pointing pending.
+    /// The overlay hides a resting companion unless the user keeps it on screen when idle.</summary>
+    public bool Resting(double now) =>
+        State == BuddyState.Idle && Confirm is null && Bubble is null && _flight is null && _trace is null &&
+        !(_holdUntil > now) && Ripple is null;
+
+    /// <summary>Stand beside the pointer at once (no flight): while hidden, so it comes back there.</summary>
+    public void Settle(PointD pointer, double scale)
+    {
+        Pose.Tip = Rest(pointer, scale);
+        Pose.Trail = [];
+        _velocity = default;
+    }
+
     public static PointD Rest(PointD pointer, double scale) => new(pointer.X + RestOffset.X * scale, pointer.Y + RestOffset.Y * scale);
 
     // ------------------------------------------------------------ state

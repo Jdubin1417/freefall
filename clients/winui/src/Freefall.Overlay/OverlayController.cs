@@ -435,8 +435,15 @@ public sealed class OverlayController : IDisposable
         {
             return;
         }
-        if (!b.Visible && b.Confirm is null)
+        // Off screen when hidden, or resting (unless the user keeps it there when idle);
+        // a question still shows its pill.
+        var resting = b.Resting(now);
+        if ((!b.Visible || (resting && !_current.CompanionWhenIdle)) && b.Confirm is null)
         {
+            if (resting)
+            {
+                b.Settle(pointer, ScaleAt(pointer));
+            }
             window.Hide();
             window.ClickThrough = true;
             _lastLook = null;

@@ -4,9 +4,11 @@
 //! and a failed window capture means no frame (never a fallback to the
 //! monitor). D3D11 staging readback, then JPEG through WIC.
 //!
-//! Capture sessions stay open between frames, so Windows keeps its yellow
-//! capture border around what is being shared for the whole run: the
-//! system's own live indicator, next to the client's disclosure line.
+//! Capture sessions stay open between frames while there is work, so Windows
+//! keeps its yellow capture border around what is being shared: the system's
+//! own live indicator, next to the client's disclosure line. When the work
+//! ends the session calls `release`, which closes them (and the border); the
+//! next frame opens them again.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -443,5 +445,10 @@ impl Capture for WinCapture {
             .collect();
         let img = frame::composite(plan.region, &layers);
         self.encode(img, Some(target))
+    }
+
+    fn release(&mut self) {
+        // Dropping a stream closes its capture session and frame pool.
+        self.streams.clear();
     }
 }

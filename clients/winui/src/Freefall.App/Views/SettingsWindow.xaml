@@ -54,7 +54,15 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" Margin="28,18,28,6" />
+                <Grid Margin="28,18,20,6" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PageTitle" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" x:Name="DoneButton" Content="Done" Click="OnDone" MinWidth="88" VerticalAlignment="Center"
+                            Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Close Settings (Esc). Changes are already saved." />
+                </Grid>
                 <InfoBar Grid.Row="1" x:Name="ProblemBar" Severity="Error" IsClosable="True" Margin="28,0,28,6" />
                 <ScrollViewer Grid.Row="2" x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <Grid Padding="28,0,28,28">

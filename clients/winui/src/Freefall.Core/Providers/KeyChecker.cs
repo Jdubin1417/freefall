@@ -229,14 +229,18 @@ public sealed class KeyChecker : IDisposable
         return string.IsNullOrWhiteSpace(env) ? null : env.Trim();
     }
 
-    /// <summary>Checks <paramref name="key"/> for <paramref name="vendor"/> where the brain will send it.</summary>
+    /// <summary>Checks <paramref name="key"/> for <paramref name="vendor"/> where the brain will send it
+    /// (and, as that brain, over cleartext http to another computer only when Settings allows it).</summary>
     public Task<KeyCheckResult> CheckAsync(string vendor, string key, AppSettings? settings, CancellationToken ct) =>
-        CheckAtAsync(vendor, key, BaseUrlFor(vendor, settings), ct);
+        CheckCoreAsync(vendor, key, BaseUrlFor(vendor, settings), settings?.AllowCleartextHttp ?? _env(AllowCleartextEnv) == "1", ct);
 
     /// <summary>Checks <paramref name="key"/> against <paramref name="baseUrl"/> (null: the company's own API).</summary>
-    public async Task<KeyCheckResult> CheckAtAsync(string vendor, string key, string? baseUrl, CancellationToken ct)
+    public Task<KeyCheckResult> CheckAtAsync(string vendor, string key, string? baseUrl, CancellationToken ct) =>
+        CheckCoreAsync(vendor, key, baseUrl, _env(AllowCleartextEnv) == "1", ct);
+
+    async Task<KeyCheckResult> CheckCoreAsync(string vendor, string key, string? baseUrl, bool allowCleartext, CancellationToken ct)
     {
-        var plan = Plan(vendor, key, baseUrl, _env(AllowCleartextEnv) == "1");
+        var plan = Plan(vendor, key, baseUrl, allowCleartext);
         switch (plan)
         {
             case KeyCheckPlan.SaveUnchecked:

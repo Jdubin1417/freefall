@@ -226,7 +226,7 @@ internal sealed class AppHost : IDisposable
     static bool BrainChanged(AppSettings a, AppSettings b) =>
         a.Provider != b.Provider || a.Model != b.Model || a.Decider != b.Decider || a.Stt != b.Stt ||
         a.SttLanguage != b.SttLanguage || a.VoiceLocal != b.VoiceLocal || a.BrainUrl != b.BrainUrl ||
-        a.BrainPython != b.BrainPython || a.AutoStartBrain != b.AutoStartBrain ||
+        a.BrainPython != b.BrainPython || a.AutoStartBrain != b.AutoStartBrain || a.AllowCleartextHttp != b.AllowCleartextHttp ||
         !a.BaseUrls.OrderBy(kv => kv.Key).SequenceEqual(b.BaseUrls.OrderBy(kv => kv.Key));
 
     /// <summary>A session fixes these at session.create: a change opens a new session.</summary>
