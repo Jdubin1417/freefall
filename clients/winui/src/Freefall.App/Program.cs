@@ -39,11 +39,16 @@ public static class Program
 
     /// <summary>
     /// The install check (check-msi.ps1): the client library loads with the
-    /// ABI this app expects and the Windows App SDK runtime beside it answers.
+    /// ABI this app expects, the Windows App SDK runtime beside it answers and
+    /// the app's resources (Freefall.pri: every window's XAML) are there.
     /// Opens no window, starts no brain, sends nothing. 0 on success.
     /// </summary>
     static int SelfCheck()
     {
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "Freefall.pri")))
+        {
+            return 3;
+        }
         try
         {
             var native = new Core.Interop.NativeClient();

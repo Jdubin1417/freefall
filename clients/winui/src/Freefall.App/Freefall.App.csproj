@@ -18,7 +18,10 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
-    <EnableMsixTooling>false</EnableMsixTooling>
+    <!-- Unpackaged, but the MSIX tooling still builds the app's resources
+         (Freefall.pri: compiled XAML) and publishes them. Without it a
+         published app fails to load any window. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <!-- Single instance and the tray need our own Main. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

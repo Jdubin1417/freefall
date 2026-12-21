@@ -259,7 +259,7 @@ $AppDir = Join-Path $Stage "app"
 dotnet publish (Join-Path $Root "clients\winui\src\Freefall.App\Freefall.App.csproj") -c Release -r win-x64 `
   -p:Platform=x64 -p:DebugType=none -p:DebugSymbols=false "-p:PathMap=$Root=freefall" -p:Version=$Version -o $AppDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish of the app failed" }
-foreach ($Needed in @("Freefall.exe", "freefall_windows_ffi.dll", "Assets\AppIcon.ico")) {
+foreach ($Needed in @("Freefall.exe", "Freefall.pri", "freefall_windows_ffi.dll", "Assets\AppIcon.ico")) {
   if (-not (Test-Path -LiteralPath (Join-Path $AppDir $Needed))) { throw "the app was published without $Needed" }
 }
 

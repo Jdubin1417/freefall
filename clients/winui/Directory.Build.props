@@ -14,6 +14,10 @@
          Cargo.lock does for the Rust clients. CI restores with locked mode. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+    <!-- Both app architectures in every lock file: publishing the app for one
+         restores its project references for it too, and a locked restore
+         fails on a lock file without that architecture. -->
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <Version>0.3.0</Version>
     <Company>Freefall</Company>
